@@ -1,0 +1,169 @@
+function registerSocketHandlers(io, rooms) {
+  io.on('connection', (socket) => {
+    const ackError = (ack, error) => {
+      if (typeof ack === 'function') ack({ ok: false, error: error.message });
+    };
+
+    function emitLobby(room) {
+      io.to(room.code).emit('room:update', rooms.lobbyState(room));
+    }
+
+    function emitGame(room) {
+      for (const player of room.players) {
+        if (player.connected && player.socketId) {
+          io.to(player.socketId).emit('game:update', room.game.getPublicState(player.playerId));
+        }
+      }
+    }
+
+    socket.on('room:create', ({ name } = {}, ack) => {
+      try {
+        const { room, player } = rooms.createRoom(name, socket.id);
+        socket.join(room.code);
+        if (typeof ack === 'function') ack({
+          ok: true,
+          code: room.code,
+          playerId: player.playerId,
+          reconnectToken: player.reconnectToken,
+          room: rooms.lobbyState(room)
+        });
+        emitLobby(room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('room:join', ({ code, name } = {}, ack) => {
+      try {
+        const { room, player } = rooms.joinRoom(code, name, socket.id);
+        socket.join(room.code);
+        if (typeof ack === 'function') ack({
+          ok: true,
+          code: room.code,
+          playerId: player.playerId,
+          reconnectToken: player.reconnectToken,
+          room: rooms.lobbyState(room)
+        });
+        emitLobby(room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('room:ready', ({ ready } = {}, ack) => {
+      try {
+        const found = rooms.findBySocket(socket.id);
+        if (!found) throw new Error('You are not in a room');
+        rooms.setReady(found.room.code, found.player.playerId, ready);
+        if (typeof ack === 'function') ack({ ok: true });
+        emitLobby(found.room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('room:start', (_payload, ack) => {
+      try {
+        const found = rooms.findBySocket(socket.id);
+        if (!found) throw new Error('You are not in a room');
+        rooms.start(found.room.code, found.player.playerId);
+        if (typeof ack === 'function') ack({ ok: true });
+        emitLobby(found.room);
+        io.to(found.room.code).emit('game:started');
+        emitGame(found.room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('game:bid', ({ bid } = {}, ack) => {
+      try {
+        const found = rooms.findBySocket(socket.id);
+        if (!found || !found.room.game) throw new Error('No active game');
+        found.room.game.submitBid(found.player.playerId, Number(bid));
+        if (typeof ack === 'function') ack({ ok: true });
+        emitGame(found.room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('game:play', ({ cardId } = {}, ack) => {
+      try {
+        const found = rooms.findBySocket(socket.id);
+        if (!found || !found.room.game) throw new Error('No active game');
+        const result = found.room.game.playCard(found.player.playerId, cardId);
+        if (typeof ack === 'function') ack({ ok: true, result });
+        emitGame(found.room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('game:next-round', (_payload, ack) => {
+      try {
+        const found = rooms.findBySocket(socket.id);
+        if (!found || !found.room.game) throw new Error('No active game');
+        if (found.room.hostId !== found.player.playerId) throw new Error('Only the host can continue');
+        found.room.game.nextRound();
+        if (typeof ack === 'function') ack({ ok: true });
+        emitGame(found.room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('room:reconnect', ({ code, playerId, reconnectToken } = {}, ack) => {
+      try {
+        const { room, player } = rooms.reconnect(code, playerId, reconnectToken, socket.id);
+        socket.join(room.code);
+        if (typeof ack === 'function') ack({ ok: true, room: rooms.lobbyState(room), playerId });
+        emitLobby(room);
+        if (room.game) emitGame(room);
+      } catch (error) {
+        ackError(ack, error);
+      }
+    });
+
+    socket.on('room:leave', (_payload, ack) => {
+      leaveSocket();
+      if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    function leaveSocket() {
+      const found = rooms.findBySocket(socket.id);
+      if (!found) return;
+      socket.leave(found.room.code);
+      if (found.room.status === 'playing') {
+        found.player.connected = false;
+        found.player.socketId = null;
+        if (found.room.hostId === found.player.playerId) {
+          const connectedPlayer = found.room.players.find((p) => p.connected);
+          if (connectedPlayer) found.room.hostId = connectedPlayer.playerId;
+        }
+        emitLobby(found.room);
+        emitGame(found.room);
+      } else {
+        found.room.players = found.room.players.filter((p) => p.socketId !== socket.id);
+        if (found.room.players.length === 0) {
+          rooms.rooms.delete(found.room.code);
+        } else {
+          found.room.players.forEach((p, seat) => { p.seat = seat; });
+          if (found.room.hostId === found.player.playerId) found.room.hostId = found.room.players[0].playerId;
+          found.room.players.forEach((p) => { p.ready = p.playerId === found.room.hostId ? true : p.ready; });
+          emitLobby(found.room);
+        }
+      }
+    }
+
+    socket.on('disconnect', () => {
+      const found = rooms.disconnect(socket.id);
+      if (found) {
+        emitLobby(found.room);
+        if (found.room.game) emitGame(found.room);
+      }
+    });
+  });
+}
+
+module.exports = registerSocketHandlers;

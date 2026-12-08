@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#071912">
+  <title>Call Break Online</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="ambient"></div>
+  <main id="app">
+    <section id="menu" class="menu-screen active">
+      <div class="brand-mark">
+        <div class="brand-suits">♠ <span>♥</span> <span>♣</span> <span>♦</span></div>
+        <h1>CALL BREAK</h1>
+        <p>THE ROYAL CARD TABLE</p>
+      </div>
+      <div class="menu-actions">
+        <button class="primary-btn" id="create-room">Create Private Room</button>
+        <button class="secondary-btn" id="show-join">Join Room</button>
+        <button class="text-btn" id="show-rules">How to Play &amp; Rules</button>
+      </div>
+    </section>
+
+    <section id="join-screen" class="modal-screen">
+      <form class="panel" id="join-form">
+        <button type="button" class="close-btn" data-close>×</button>
+        <h2>Join a Room</h2>
+        <label>Your Name<input id="join-name" maxlength="24" required placeholder="Enter your name"></label>
+        <label>6-Digit Room Code<input id="join-code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required placeholder="000000"></label>
+        <button class="primary-btn" type="submit">Join Table</button>
+      </form>
+    </section>
+
+    <section id="rules-screen" class="modal-screen">
+      <article class="panel rules-panel">
+        <button type="button" class="close-btn" data-close>×</button>
+        <h2>Call Break Rules</h2>
+        <ol>
+          <li>Four players receive 13 cards. Spades are always trump.</li>
+          <li>Players bid 1–13 tricks, then play clockwise.</li>
+          <li>Follow the leading suit if you can. Otherwise, play any card or a trump.</li>
+          <li>Highest trump wins; otherwise the highest card of the lead suit wins.</li>
+          <li>A made bid scores bid × 10 plus 1 point per overtrick. A missed bid loses bid × 10.</li>
+          <li>The match lasts 5 rounds.</li>
+        </ol>
+      </article>
+    </section>
+
+    <section id="lobby" class="lobby-screen">
+      <header class="lobby-header">
+        <div><span class="eyebrow">PRIVATE TABLE</span><h2 id="lobby-code">—</h2></div>
+        <button class="icon-btn" id="copy-code" title="Copy room code">Copy Code</button>
+      </header>
+      <div class="seat-grid" id="seat-grid"></div>
+      <div class="lobby-footer">
+        <p id="lobby-status">Waiting for players</p>
+        <button class="primary-btn" id="ready-btn">Ready</button>
+        <button class="primary-btn" id="start-btn" disabled>Start Game</button>
+      </div>
+    </section>
+
+    <section id="game" class="game-screen">
+      <header class="game-header">
+        <div><span class="eyebrow">ROOM</span><strong id="game-code">—</strong></div>
+        <div class="round-meta"><span id="round-label">Round 1</span><span id="trick-label">Trick 1</span></div>
+        <button class="icon-btn" id="exit-game">Exit</button>
+      </header>
+      <div class="table">
+        <div class="player-position top" id="position-top"></div>
+        <div class="player-position left" id="position-left"></div>
+        <div class="player-position right" id="position-right"></div>
+        <div class="player-position bottom" id="position-bottom"></div>
+        <div class="played-area" id="played-area"></div>
+      </div>
+      <div class="hand-area">
+        <div id="hand" class="hand"></div>
+        <div id="bid-panel" class="bid-panel"></div>
+        <div id="action-message" class="action-message"></div>
+      </div>
+      <aside class="score-panel" id="score-panel"></aside>
+    </section>
+  </main>
+  <div id="toast" class="toast"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

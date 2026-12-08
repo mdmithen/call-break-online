@@ -1,0 +1,176 @@
+const http = require('http');
+const assert = require('node:assert/strict');
+const { io } = require('socket.io-client');
+
+const port = Number(process.env.TEST_PORT) || 3101;
+const url = `http://127.0.0.1:${port}`;
+
+const emit = (socket, event, payload = {}) => new Promise((resolve) => {
+  socket.emit(event, payload, resolve);
+});
+const waitFor = (promise, ms = 1500) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`Timed out waiting ${ms}ms`)), ms))
+]);
+
+async function waitForStates(states, clients, predicate) {
+  const deadline = Date.now() + 1500;
+  while (Date.now() < deadline) {
+    let allPresent = true;
+    for (let i = 0; i < 4; i += 1) {
+      if (!states[i]) allPresent = false;
+    }
+    if (states.length === 4 && allPresent && predicate(states)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('Timed out waiting for synchronized state');
+}
+
+async function main() {
+  process.env.PORT = String(port);
+  process.env.MATCH_LENGTH = '1';
+  require('../server');
+
+  await new Promise((resolve, reject) => {
+    http.get(`${url}/health`, (res) => {
+      res.resume();
+      res.statusCode === 200 ? resolve() : reject(new Error(`Health status ${res.statusCode}`));
+    }).on('error', reject);
+  });
+
+  const clients = [0, 1, 2, 3].map(() => io(url, { transports: ['websocket'], reconnection: false }));
+  const states = new Array(4);
+  for (let i = 0; i < clients.length; i += 1) {
+    clients[i].on('game:update', (state) => { states[i] = state; });
+  }
+  await Promise.all(clients.map((client) => waitFor(new Promise((resolve) => client.once('connect', resolve)))));
+
+  const host = await emit(clients[0], 'room:create', { name: 'Host' });
+  assert.equal(host.ok, true);
+  assert.match(host.code, /^\d{6}$/);
+
+  const joined = [];
+  for (let i = 1; i < 4; i += 1) {
+    const response = await emit(clients[i], 'room:join', { code: host.code, name: `Player ${i + 1}` });
+    assert.equal(response.ok, true);
+    joined.push(response);
+  }
+
+  const fifth = io(url, { transports: ['websocket'], reconnection: false });
+  await waitFor(new Promise((resolve) => fifth.once('connect', resolve)));
+  const rejected = await emit(fifth, 'room:join', { code: host.code, name: 'Player 5' });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /full/i);
+  fifth.close();
+
+  for (let i = 1; i < 4; i += 1) {
+    const response = await emit(clients[i], 'room:ready', { ready: true });
+    assert.equal(response.ok, true);
+  }
+
+  // Disconnect and reconnect one player after joining, before the game starts.
+  const reconnectSession = joined[0];
+  const disconnectedIndex = 1;
+  clients[disconnectedIndex].close();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const reconnecting = io(url, { transports: ['websocket'], reconnection: false });
+  await waitFor(new Promise((resolve) => reconnecting.once('connect', resolve)));
+  reconnecting.on('game:update', (state) => { states[disconnectedIndex] = state; });
+  const reconnected = await emit(reconnecting, 'room:reconnect', reconnectSession);
+  assert.equal(reconnected.ok, true);
+  clients[disconnectedIndex] = reconnecting;
+
+  await emit(reconnecting, 'room:ready', { ready: true });
+  const started = await emit(clients[0], 'room:start', {});
+  assert.equal(started.ok, true);
+  await waitForStates(states, clients, (values) => values.every((state) => state?.phase === 'bidding'));
+
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(states[i], `Player ${i + 1} did not receive bidding state`);
+    const own = states[i].players.find((player) => player.playerId === (
+      i === 0 ? host.playerId : joined[i - 1].playerId
+    ));
+    assert.equal(own.cardsRemaining, 13);
+    assert.equal(states[i].players.length, 4);
+  }
+
+  for (let i = 0; i < 4; i += 1) {
+    await waitForStates(states, clients, (values) => values.every((state) =>
+      state.phase === 'bidding' && state.currentBidderId === (
+        i === 0 ? host.playerId : joined[i - 1].playerId
+      )
+    ));
+    const response = await emit(clients[i], 'game:bid', { bid: i + 1 });
+    assert.equal(response.ok, true);
+  }
+  await waitForStates(states, clients, (values) => values.every((state) => state.phase === 'playing'));
+
+  for (let index = 0; index < 4; index += 1) {
+    const own = states[index].players.find((player) => player.playerId === (
+      index === 0 ? host.playerId : joined[index - 1].playerId
+    ));
+    assert.equal(own.hand?.length, 13);
+  }
+
+  let outOfTurnIndex = -1;
+  const firstState = states[0];
+  for (let i = 0; i < 4; i += 1) {
+    if (firstState.currentPlayerId !== (i === 0 ? host.playerId : joined[i - 1].playerId)) {
+      outOfTurnIndex = i;
+      break;
+    }
+  }
+  if (outOfTurnIndex >= 0) {
+    const outPlayerId = outOfTurnIndex === 0 ? host.playerId : joined[outOfTurnIndex - 1].playerId;
+    const outCard = states[outOfTurnIndex].players.find((player) => player.playerId === outPlayerId).hand[0];
+    const invalid = await emit(clients[outOfTurnIndex], 'game:play', { cardId: outCard.id });
+    assert.equal(invalid.ok, false);
+  }
+
+  for (let trick = 0; trick < 13; trick += 1) {
+    for (let playerTurn = 0; playerTurn < 4; playerTurn += 1) {
+      await waitForStates(states, clients, (values) => values.every((state) => state.phase === 'playing'));
+      const currentId = states[0].currentPlayerId;
+      let index = currentId === host.playerId ? 0 : joined.findIndex((player) => player.playerId === currentId) + 1;
+      const own = states[index].players.find((player) => player.playerId === currentId);
+      let hand = own.hand;
+      assert.ok(hand.length > 0);
+      const lead = states[index].trick[0]?.card;
+      let candidates = hand;
+      if (lead) {
+        const follow = hand.filter((card) => card.suit === lead.suit);
+        if (follow.length) candidates = follow;
+      }
+      candidates.sort((a, b) => b.value - a.value);
+      const card = candidates[0];
+      const response = await emit(clients[index], 'game:play', { cardId: card.id });
+      assert.equal(response.ok, true);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
+
+  await waitForStates(states, clients, (values) => values.every((state) => state.phase === 'round-end' || state.phase === 'match-end'));
+  for (const state of states) {
+    assert.ok(['round-end', 'match-end'].includes(state.phase));
+    assert.equal(state.players.reduce((sum, player) => sum + player.tricks, 0), 13);
+    assert.equal(state.history.length, 13);
+  }
+
+  const finalState = states[0];
+  assert.equal(finalState.matchLength, 1);
+  assert.equal(finalState.phase, 'match-end');
+  for (const player of finalState.players) {
+    const expected = player.tricks >= player.bid
+      ? player.bid * 10 + (player.tricks - player.bid)
+      : -player.bid * 10;
+    assert.equal(player.score, expected);
+  }
+
+  clients.forEach((client) => client.close());
+  process.exit(0);
+}
+
+main().catch((error) => {
+  console.error(error.stack || error);
+  process.exit(1);
+});
