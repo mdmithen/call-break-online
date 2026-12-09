@@ -67,15 +67,15 @@
         <div class="round-meta"><span id="round-label">Round 1</span><span id="trick-label">Trick 1</span></div>
         <button class="icon-btn" id="exit-game">Exit</button>
       </header>
-      <div class="table">
+      <div class="table" role="group" aria-label="Call Break game table">
         <div class="player-position top" id="position-top"></div>
         <div class="player-position left" id="position-left"></div>
         <div class="player-position right" id="position-right"></div>
         <div class="player-position bottom" id="position-bottom"></div>
-        <div class="played-area" id="played-area"></div>
+        <div class="played-area" id="played-area" aria-label="Cards played this trick"></div>
       </div>
       <div class="hand-area">
-        <div id="hand" class="hand"></div>
+        <div id="hand" class="hand" role="group" aria-label="Your cards"></div>
         <div id="bid-panel" class="bid-panel"></div>
         <div id="action-message" class="action-message"></div>
       </div>

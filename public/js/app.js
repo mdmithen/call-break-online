@@ -8,6 +8,8 @@ const screens = {
 let session = JSON.parse(localStorage.getItem('call-break-session') || 'null');
 let roomState = null;
 let gameState = null;
+let pendingPlayId = null;
+let previousHistoryLength = 0;
 
 function showOnly(name) {
   Object.values(screens).forEach((screen) => screen.classList.remove('active'));
@@ -60,10 +62,22 @@ function suitSymbol(suit) {
   return { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' }[suit] || '';
 }
 
+function cardFaceHtml(card) {
+  const suit = suitSymbol(card.suit);
+  return `<span class="card-corner"><span class="card-rank">${escapeHtml(card.rank)}</span><span class="corner-suit">${suit}</span></span>
+    <span class="card-center${['J', 'Q', 'K'].includes(card.rank) ? ' court-card' : ''}" aria-hidden="true">
+      <span class="card-suit">${suit}</span>
+      ${['J', 'Q', 'K'].includes(card.rank) ? `<span class="court-rank">${escapeHtml(card.rank)}</span>` : ''}
+    </span>
+    <span class="card-corner bottom-corner" aria-hidden="true"><span class="card-rank">${escapeHtml(card.rank)}</span><span class="corner-suit">${suit}</span></span>`;
+}
+
 function cardHtml(card) {
   if (!card) return '';
   const red = card.suit === 'hearts' || card.suit === 'diamonds';
-  return `<div class="card${red ? ' red' : ''}"><span class="card-rank">${card.rank}<br>${suitSymbol(card.suit)}</span><span class="card-suit">${suitSymbol(card.suit)}</span></div>`;
+  return `<div class="card${red ? ' red' : ''}" aria-label="${escapeHtml(card.rank)} of ${escapeHtml(card.suit)}">
+    ${cardFaceHtml(card)}
+  </div>`;
 }
 
 function relativeSeat(seat) {
@@ -80,9 +94,18 @@ function positionName(relative) {
 function renderGame() {
   if (!gameState) return;
   showOnly('game');
+  if (gameState.history.length > previousHistoryLength) {
+    const area = $('#played-area');
+    area.classList.remove('trick-won');
+    void area.offsetWidth;
+    area.classList.add('trick-won');
+    clearTimeout(renderGame.trickTimer);
+    renderGame.trickTimer = setTimeout(() => area.classList.remove('trick-won'), 900);
+  }
+  previousHistoryLength = gameState.history.length;
   $('#game-code').textContent = session.code;
   $('#round-label').textContent = `Round ${gameState.round}/${gameState.matchLength}`;
-  $('#trick-label').textContent = `Trick ${Math.min(gameState.trickNumber, 13)} `;
+  $('#trick-label').textContent = `Trick ${Math.min(gameState.trickNumber, 13)}`;
 
   ['top', 'bottom', 'left', 'right'].forEach((name) => { $(`#position-${name}`).innerHTML = ''; });
   for (const player of gameState.players) {
@@ -90,8 +113,9 @@ function renderGame() {
     const position = $(`#position-${positionName(rel)}`);
     const active = gameState.phase === 'playing' && gameState.currentPlayerId === player.playerId;
     position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}`;
-    position.innerHTML = `<div class="position-name">${escapeHtml(player.name)}</div>
-      <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div>`;
+    position.innerHTML = `<div class="position-avatar" aria-hidden="true">${escapeHtml(player.name.charAt(0).toUpperCase())}</div>
+      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}</div>
+      <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div></div>`;
   }
 
   const area = $('#played-area');
@@ -111,15 +135,33 @@ function renderGame() {
   const me = gameState.players.find((p) => p.playerId === session.playerId);
   const isMyTurn = gameState.phase === 'playing' && gameState.currentPlayerId === session.playerId;
   if (me?.hand) {
-    me.hand.forEach((card) => {
+    me.hand.forEach((card, index) => {
       const el = document.createElement('button');
-      el.className = `card${card.suit === 'hearts' || card.suit === 'diamonds' ? ' red' : ''}${isMyTurn ? '' : ' disabled'}`;
-      el.style.padding = '7px';
-      el.innerHTML = `<span class="card-rank">${card.rank}<br>${suitSymbol(card.suit)}</span><span class="card-suit">${suitSymbol(card.suit)}</span>`;
-      el.disabled = !isMyTurn;
-      el.addEventListener('click', () => socket.emit('game:play', { cardId: card.id }, (res) => {
-        if (!res.ok) toast(res.error);
-      }));
+      const red = card.suit === 'hearts' || card.suit === 'diamonds';
+      const locked = !isMyTurn || pendingPlayId !== null;
+      el.type = 'button';
+      el.className = `card hand-card${red ? ' red' : ''}${locked ? ' disabled' : ''}`;
+      el.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
+      el.style.setProperty('--deal-index', index);
+      el.disabled = locked;
+      el.innerHTML = cardFaceHtml(card);
+      el.addEventListener('click', () => {
+        if (!isMyTurn || pendingPlayId !== null) return;
+        pendingPlayId = card.id;
+        el.classList.add('selected');
+        hand.querySelectorAll('.hand-card').forEach((otherCard) => {
+          otherCard.disabled = true;
+          otherCard.classList.add('disabled');
+        });
+        el.classList.add('playing');
+        socket.emit('game:play', { cardId: card.id }, (res) => {
+          if (!res.ok) {
+            pendingPlayId = null;
+            toast(res.error);
+            renderGame();
+          }
+        });
+      });
       hand.appendChild(el);
     });
   }
@@ -221,6 +263,8 @@ $('#exit-game').addEventListener('click', () => {
   session = null;
   gameState = null;
   roomState = null;
+  pendingPlayId = null;
+  previousHistoryLength = 0;
   showOnly('menu');
 });
 
@@ -233,6 +277,9 @@ socket.on('room:update', (room) => {
 });
 socket.on('game:started', () => toast('The game has started'));
 socket.on('game:update', (state) => {
+  if (pendingPlayId && !state.players.find((p) => p.playerId === session?.playerId)?.hand?.some((card) => card.id === pendingPlayId)) {
+    pendingPlayId = null;
+  }
   gameState = state;
   renderGame();
 });
