@@ -29,6 +29,7 @@ async function waitForStates(states, clients, predicate) {
 async function main() {
   process.env.PORT = String(port);
   process.env.MATCH_LENGTH = '1';
+  process.env.TRICK_RESOLVE_DELAY_MS = '100';
   require('../server');
 
   await new Promise((resolve, reject) => {
@@ -129,7 +130,9 @@ async function main() {
 
   for (let trick = 0; trick < 13; trick += 1) {
     for (let playerTurn = 0; playerTurn < 4; playerTurn += 1) {
-      await waitForStates(states, clients, (values) => values.every((state) => state.phase === 'playing'));
+      await waitForStates(states, clients, (values) =>
+        values.every((state) => state.phase === 'playing' && !state.trickResolving)
+      );
       const currentId = states[0].currentPlayerId;
       let index = currentId === host.playerId ? 0 : joined.findIndex((player) => player.playerId === currentId) + 1;
       const own = states[index].players.find((player) => player.playerId === currentId);
@@ -143,9 +146,32 @@ async function main() {
       }
       candidates.sort((a, b) => b.value - a.value);
       const card = candidates[0];
+      const lastCardInTrick = states[0].trick.length === 3;
       const response = await emit(clients[index], 'game:play', { cardId: card.id });
       assert.equal(response.ok, true);
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      if (lastCardInTrick) {
+        await waitForStates(states, clients, (values) =>
+          values.every((state) => state.trickResolving && state.trick.length === 4)
+        );
+        const historyLength = states[0].history.length;
+        const tricksWon = states[0].players.reduce((sum, player) => sum + player.tricks, 0);
+        const rejectedPlay = await emit(clients[0], 'game:play', { cardId: 'resolving-card' });
+        assert.equal(rejectedPlay.ok, false);
+        assert.match(rejectedPlay.error, /resolving/i);
+        const rejectedBid = await emit(clients[0], 'game:bid', { bid: 1 });
+        assert.equal(rejectedBid.ok, false);
+        assert.match(rejectedBid.error, /resolving/i);
+        await waitForStates(states, clients, (values) =>
+          values.every((state) => !state.trickResolving && state.trick.length === 0 &&
+            state.history.length === historyLength + 1)
+        );
+        assert.equal(
+          states[0].players.reduce((sum, player) => sum + player.tricks, 0),
+          tricksWon + 1
+        );
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
     }
   }
 

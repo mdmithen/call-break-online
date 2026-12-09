@@ -148,6 +148,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .position-stats { margin-top: 3px; color: var(--gold-bright); font-size: .69rem; white-space: nowrap; }
 .played-area { position: absolute; z-index: 1; inset: 31%; }
 .played-card { position: absolute; width: 84px; height: 118px; animation: card-arrive .24s cubic-bezier(.2,.8,.25,1) both; }
+.played-card.trick-winner { filter: drop-shadow(0 0 8px var(--gold-bright)); }
 .played-card .card { width: 100%; height: 100%; }
 .played-card[data-seat="0"] { bottom: -38px; left: 50%; transform: translateX(-50%); }
 .played-card[data-seat="1"] { top: 50%; left: -32px; transform: translateY(-50%) rotate(-90deg); }

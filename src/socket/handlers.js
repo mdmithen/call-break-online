@@ -1,4 +1,9 @@
 function registerSocketHandlers(io, rooms) {
+  const configuredResolveDelay = Number(process.env.TRICK_RESOLVE_DELAY_MS);
+  const TRICK_RESOLVE_DELAY_MS = Number.isFinite(configuredResolveDelay) && configuredResolveDelay >= 0
+    ? configuredResolveDelay
+    : 1800;
+
   io.on('connection', (socket) => {
     const ackError = (ack, error) => {
       if (typeof ack === 'function') ack({ ok: false, error: error.message });
@@ -21,11 +26,42 @@ function registerSocketHandlers(io, rooms) {
       room.botTimer = null;
     }
 
+    function clearTrickResolveTimer(room) {
+      if (room.trickResolveTimer) clearTimeout(room.trickResolveTimer);
+      room.trickResolveTimer = null;
+    }
+
+    function scheduleTrickResolution(room) {
+      const game = room.game;
+      if (!game?.trickResolving || room.trickResolveTimer) return;
+      room.trickResolveTimer = setTimeout(() => {
+        room.trickResolveTimer = null;
+        if (!rooms.rooms.has(room.code) || room.game !== game || !game.trickResolving) return;
+        try {
+          game.resolveTrick();
+          emitGame(room);
+          if (game.phase === 'match-end') clearBotTimer(room);
+          else scheduleBotTurn(room);
+        } catch (error) {
+          console.error(`Trick resolution failed in room ${room.code}:`, error);
+          clearBotTimer(room);
+        }
+      }, TRICK_RESOLVE_DELAY_MS);
+    }
+
     function scheduleBotTurn(room) {
       const game = room.game;
       const hasConnectedHuman = room.players.some((player) => !player.isBot && player.connected);
-      if (!rooms.rooms.has(room.code) || !game || !hasConnectedHuman ||
-          !['bidding', 'playing'].includes(game.phase)) {
+      if (!rooms.rooms.has(room.code) || !game || !hasConnectedHuman) {
+        clearBotTimer(room);
+        clearTrickResolveTimer(room);
+        return;
+      }
+      if (game.trickResolving) {
+        clearBotTimer(room);
+        return;
+      }
+      if (!['bidding', 'playing'].includes(game.phase)) {
         clearBotTimer(room);
         return;
       }
@@ -49,7 +85,8 @@ function registerSocketHandlers(io, rooms) {
             return;
           }
           emitGame(room);
-          if (game.phase === 'match-end') clearBotTimer(room);
+          if (game.trickResolving) scheduleTrickResolution(room);
+          else if (game.phase === 'match-end') clearBotTimer(room);
           else scheduleBotTurn(room);
         } catch (error) {
           console.error(`Bot action failed in room ${room.code}:`, error);
@@ -137,9 +174,13 @@ function registerSocketHandlers(io, rooms) {
         const found = rooms.findBySocket(socket.id);
         if (!found || !found.room.game) throw new Error('No active game');
         const result = found.room.game.playCard(found.player.playerId, cardId);
-        if (typeof ack === 'function') ack({ ok: true, result });
         emitGame(found.room);
-        if (found.room.game.phase === 'match-end') clearBotTimer(found.room);
+        if (found.room.game.trickResolving) scheduleTrickResolution(found.room);
+        if (typeof ack === 'function') ack({ ok: true, result });
+        if (found.room.game.phase === 'match-end') {
+          clearBotTimer(found.room);
+          clearTrickResolveTimer(found.room);
+        }
         else scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
@@ -168,7 +209,8 @@ function registerSocketHandlers(io, rooms) {
         emitLobby(room);
         if (room.game) {
           emitGame(room);
-          scheduleBotTurn(room);
+          if (room.game.trickResolving) scheduleTrickResolution(room);
+          else scheduleBotTurn(room);
         }
       } catch (error) {
         ackError(ack, error);

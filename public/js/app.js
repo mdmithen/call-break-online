@@ -124,7 +124,7 @@ function renderGame() {
     const player = gameState.players.find((p) => p.playerId === play.playerId);
     const rel = relativeSeat(player.seat);
     const el = document.createElement('div');
-    el.className = 'played-card';
+    el.className = `played-card${gameState.trickResolving && gameState.trickWinner === play.playerId ? ' trick-winner' : ''}`;
     el.dataset.seat = rel;
     el.innerHTML = cardHtml(play.card);
     area.appendChild(el);
@@ -133,7 +133,7 @@ function renderGame() {
   const hand = $('#hand');
   hand.innerHTML = '';
   const me = gameState.players.find((p) => p.playerId === session.playerId);
-  const isMyTurn = gameState.phase === 'playing' && gameState.currentPlayerId === session.playerId;
+  const isMyTurn = gameState.phase === 'playing' && !gameState.trickResolving && gameState.currentPlayerId === session.playerId;
   if (me?.hand) {
     me.hand.forEach((card, index) => {
       const el = document.createElement('button');
@@ -188,7 +188,9 @@ function renderGame() {
     message.textContent = gameState.currentBidderId === session.playerId ? 'Choose your bid' : `${bidder?.name || 'Player'} is bidding`;
   } else if (gameState.phase === 'playing') {
     const player = gameState.players.find((p) => p.playerId === gameState.currentPlayerId);
-    message.textContent = gameState.currentPlayerId === session.playerId ? 'Your turn — play a card' : `${player?.name || 'Player'} is playing`;
+    message.textContent = gameState.trickResolving
+      ? 'Trick resolving'
+      : gameState.currentPlayerId === session.playerId ? 'Your turn — play a card' : `${player?.name || 'Player'} is playing`;
   } else if (gameState.phase === 'round-end') {
     const host = gameState.players.find((p) => p.playerId === session.playerId);
     message.innerHTML = 'Round complete';

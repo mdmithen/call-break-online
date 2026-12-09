@@ -14,6 +14,8 @@ class GameEngine {
     this.currentBiddingIndex = 0;
     this.currentPlayerIndex = 0;
     this.trick = [];
+    this.trickResolving = false;
+    this.trickWinner = null;
     this.trickNumber = 1;
     this.history = [];
     this.players = players.map((p) => ({
@@ -34,6 +36,8 @@ class GameEngine {
     }
     this.phase = 'bidding';
     this.currentBiddingIndex = 0;
+    this.trickResolving = false;
+    this.trickWinner = null;
   }
 
   currentBidderId() {
@@ -41,6 +45,7 @@ class GameEngine {
   }
 
   submitBid(playerId, bid) {
+    if (this.trickResolving) throw new Error('The trick is resolving');
     if (this.phase !== 'bidding') throw new Error('Bidding is not active');
     if (this.players[this.currentBiddingIndex].playerId !== playerId) throw new Error('It is not your turn to bid');
     if (!Number.isInteger(bid) || bid < 1 || bid > 13) throw new Error('Bid must be between 1 and 13');
@@ -59,6 +64,7 @@ class GameEngine {
   }
 
   getLegalCards(playerId) {
+    if (this.trickResolving) throw new Error('The trick is resolving');
     if (this.phase !== 'playing') throw new Error('The game is not in the playing phase');
     const playerIndex = this.players.findIndex((p) => p.playerId === playerId);
     if (playerIndex !== this.currentPlayerIndex) throw new Error('It is not your turn');
@@ -116,10 +122,13 @@ class GameEngine {
       this.currentPlayerIndex = (this.currentPlayerIndex + 1) % 4;
       return { complete: false };
     }
-    return this.completeTrick();
+    this.trickResolving = true;
+    this.trickWinner = this.getTrickWinner(this.trick).playerId;
+    return { complete: false, resolving: true };
   }
 
-  completeTrick() {
+  resolveTrick() {
+    if (!this.trickResolving) return null;
     const winner = this.getTrickWinner(this.trick);
     const winnerIndex = this.players.findIndex((p) => p.playerId === winner.playerId);
     this.players[winnerIndex].tricks += 1;
@@ -130,6 +139,8 @@ class GameEngine {
     };
     this.history.push(result);
     this.trick = [];
+    this.trickResolving = false;
+    this.trickWinner = null;
     this.trickNumber += 1;
     this.currentPlayerIndex = winnerIndex;
     if (this.trickNumber > 13) this.completeRound();
@@ -176,9 +187,13 @@ class GameEngine {
       matchLength: this.matchLength,
       phase: this.phase,
       currentBidderId: this.phase === 'bidding' ? this.currentBidderId() : null,
-      currentPlayerId: this.phase === 'playing' ? this.players[this.currentPlayerIndex]?.playerId : null,
+      currentPlayerId: this.phase === 'playing' && !this.trickResolving
+        ? this.players[this.currentPlayerIndex]?.playerId
+        : null,
       trickNumber: this.trickNumber,
       trick: this.trick.map((p) => ({ playerId: p.playerId, card: p.card })),
+      trickResolving: this.trickResolving,
+      trickWinner: this.trickResolving ? this.trickWinner : null,
       history: this.history,
       players: this.players.map((p) => ({
         playerId: p.playerId,

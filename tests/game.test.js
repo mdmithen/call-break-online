@@ -42,8 +42,13 @@ test('trump beats a non-trump and winner leads', () => {
   ];
   game.players[3].hand = [{ id: '3-spades', suit: 'spades', rank: '3', value: 3 }];
   const result = game.playCard('p3', '3-spades');
-  assert.equal(result.complete, true);
-  assert.equal(result.winnerId, 'p3');
+  assert.equal(result.resolving, true);
+  assert.equal(game.getPublicState('p3').trick.length, 4);
+  assert.throws(() => game.playCard('p3', '3-spades'), /resolving/i);
+  assert.throws(() => game.submitBid('p3', 1), /resolving/i);
+  const resolved = game.resolveTrick();
+  assert.equal(resolved.winnerId, 'p3');
+  assert.equal(game.getPublicState('p3').trick.length, 0);
   assert.equal(game.currentPlayerIndex, 3);
 });
 
@@ -103,7 +108,8 @@ test('bots submit valid bids and only choose legal cards', () => {
       ? game.chooseBotCard(player.playerId)
       : game.getLegalCards(player.playerId)[0];
     assert.ok(game.getLegalCards(player.playerId).some((legalCard) => legalCard.id === card.id));
-    game.playCard(player.playerId, card.id);
+    const result = game.playCard(player.playerId, card.id);
+    if (result.resolving) game.resolveTrick();
   }
   assert.equal(game.phase, 'match-end');
 });
@@ -123,7 +129,8 @@ test('one human and three bots finish a 13-trick round', () => {
     const card = player.isBot
       ? game.chooseBotCard(player.playerId)
       : game.getLegalCards(player.playerId)[0];
-    game.playCard(player.playerId, card.id);
+    const result = game.playCard(player.playerId, card.id);
+    if (result.resolving) game.resolveTrick();
   }
   assert.equal(game.phase, 'round-end');
   assert.equal(game.history.length, 13);
