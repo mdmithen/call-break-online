@@ -69,8 +69,25 @@ class RoomManager {
     const room = this.rooms.get(code);
     if (!room) throw new Error('Room not found');
     if (room.hostId !== playerId) throw new Error('Only the host can start the game');
-    if (room.players.length !== 4) throw new Error('All 4 players must join');
-    if (!room.players.every((p) => p.ready && p.connected)) throw new Error('All players must be ready');
+    const humanPlayers = room.players.filter((player) => !player.isBot);
+    if (humanPlayers.length < 1 || humanPlayers.length > 4) throw new Error('The game requires 1 to 4 human players');
+    if (room.botTimer) clearTimeout(room.botTimer);
+    room.botTimer = null;
+    const occupiedSeats = new Set(room.players.map((player) => player.seat));
+    let botNumber = 1;
+    for (let seat = 0; seat < 4; seat += 1) {
+      if (occupiedSeats.has(seat)) continue;
+      room.players.push({
+        playerId: `bot-${crypto.randomUUID()}`,
+        name: `Bot ${botNumber}`,
+        seat,
+        ready: true,
+        connected: true,
+        isBot: true,
+        score: 0
+      });
+      botNumber += 1;
+    }
     room.status = 'playing';
     room.game = new GameEngine(Number(process.env.MATCH_LENGTH) || 5);
     room.game.start(room.players);
@@ -99,12 +116,21 @@ class RoomManager {
       code: room.code,
       status: room.status,
       hostId: room.hostId,
-      players: room.players.map((p) => ({ playerId: p.playerId, name: p.name, seat: p.seat, ready: p.ready, connected: p.connected }))
+      players: room.players.map((p) => ({
+        playerId: p.playerId, name: p.name, seat: p.seat, ready: p.ready, connected: p.connected, isBot: Boolean(p.isBot)
+      }))
     };
   }
 
+  deleteRoom(room) {
+    if (!room) return;
+    if (room.botTimer) clearTimeout(room.botTimer);
+    room.botTimer = null;
+    this.rooms.delete(room.code);
+  }
+
   removeRoomIfEmpty(room) {
-    if (room && room.players.every((p) => !p.connected)) this.rooms.delete(room.code);
+    if (room && room.players.every((p) => !p.connected)) this.deleteRoom(room);
   }
 }
 

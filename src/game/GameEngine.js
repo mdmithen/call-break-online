@@ -58,20 +58,57 @@ class GameEngine {
     return this.players.find((p) => p.playerId === playerId);
   }
 
-  playCard(playerId, cardId) {
+  getLegalCards(playerId) {
     if (this.phase !== 'playing') throw new Error('The game is not in the playing phase');
     const playerIndex = this.players.findIndex((p) => p.playerId === playerId);
     if (playerIndex !== this.currentPlayerIndex) throw new Error('It is not your turn');
     const player = this.players[playerIndex];
+    if (this.trick.length === 0) return [...player.hand];
+    const leadSuit = this.trick[0].card.suit;
+    const followingCards = player.hand.filter((card) => card.suit === leadSuit);
+    return followingCards.length ? followingCards : [...player.hand];
+  }
+
+  estimateBotBid(playerId) {
+    const player = this.getPlayer(playerId);
+    if (!player?.isBot) throw new Error('Player is not a bot');
+    let estimate = 0;
+    for (const card of player.hand) {
+      if (card.rank === 'A') estimate += 1;
+      else if (card.rank === 'K') estimate += 0.6;
+      if (card.suit === 'spades' && card.value >= 11) estimate += 0.5;
+    }
+    const suitCounts = new Map();
+    for (const card of player.hand) suitCounts.set(card.suit, (suitCounts.get(card.suit) || 0) + 1);
+    estimate += [...suitCounts.values()].filter((count) => count >= 5).length * 0.5;
+    return Math.max(1, Math.min(13, Math.round(estimate)));
+  }
+
+  chooseBotCard(playerId) {
+    const player = this.getPlayer(playerId);
+    if (!player?.isBot) throw new Error('Player is not a bot');
+    const legalCards = this.getLegalCards(playerId);
+    if (this.trick.length === 0) {
+      const needsTricks = player.tricks < player.bid;
+      return [...legalCards].sort((a, b) => needsTricks
+        ? (Number(b.suit === 'spades') - Number(a.suit === 'spades')) || b.value - a.value
+        : a.value - b.value)[0];
+    }
+    const winningCards = legalCards.filter((card) =>
+      this.getTrickWinner([...this.trick, { playerId, card }]).playerId === playerId
+    );
+    return [...(winningCards.length ? winningCards : legalCards)].sort((a, b) => a.value - b.value)[0];
+  }
+
+  playCard(playerId, cardId) {
+    const legalCards = this.getLegalCards(playerId);
+    const playerIndex = this.currentPlayerIndex;
+    const player = this.players[playerIndex];
     const cardIndex = player.hand.findIndex((card) => card.id === cardId);
     if (cardIndex === -1) throw new Error('Card is not in your hand');
     const card = player.hand[cardIndex];
-    if (this.trick.length === 0) {
-      // Leading card has no follow-suit restriction.
-    } else {
-      const leadSuit = this.trick[0].card.suit;
-      const hasLeadSuit = player.hand.some((c) => c.suit === leadSuit);
-      if (hasLeadSuit && card.suit !== leadSuit) throw new Error(`You must follow ${leadSuit}`);
+    if (!legalCards.some((legalCard) => legalCard.id === cardId)) {
+      throw new Error(`You must follow ${this.trick[0].card.suit}`);
     }
     player.hand.splice(cardIndex, 1);
     this.trick.push({ playerId, card });
@@ -83,16 +120,7 @@ class GameEngine {
   }
 
   completeTrick() {
-    const leadSuit = this.trick[0].card.suit;
-    let winner = this.trick[0];
-    for (const play of this.trick.slice(1)) {
-      const winnerIsTrump = winner.card.suit === 'spades';
-      const playIsTrump = play.card.suit === 'spades';
-      if (playIsTrump && !winnerIsTrump) winner = play;
-      else if (playIsTrump === winnerIsTrump) {
-        if (play.card.suit === (playIsTrump ? 'spades' : leadSuit) && play.card.value > winner.card.value) winner = play;
-      }
-    }
+    const winner = this.getTrickWinner(this.trick);
     const winnerIndex = this.players.findIndex((p) => p.playerId === winner.playerId);
     this.players[winnerIndex].tricks += 1;
     const result = {
@@ -106,6 +134,20 @@ class GameEngine {
     this.currentPlayerIndex = winnerIndex;
     if (this.trickNumber > 13) this.completeRound();
     return result;
+  }
+
+  getTrickWinner(trick) {
+    const leadSuit = trick[0].card.suit;
+    let winner = trick[0];
+    for (const play of trick.slice(1)) {
+      const winnerIsTrump = winner.card.suit === 'spades';
+      const playIsTrump = play.card.suit === 'spades';
+      if (playIsTrump && !winnerIsTrump) winner = play;
+      else if (playIsTrump === winnerIsTrump) {
+        if (play.card.suit === (playIsTrump ? 'spades' : leadSuit) && play.card.value > winner.card.value) winner = play;
+      }
+    }
+    return winner;
   }
 
   completeRound() {
@@ -142,6 +184,7 @@ class GameEngine {
         playerId: p.playerId,
         name: p.name,
         seat: p.seat,
+        isBot: Boolean(p.isBot),
         bid: p.bid,
         tricks: p.tricks,
         score: p.score,

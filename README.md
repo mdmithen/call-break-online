@@ -47,14 +47,18 @@ npm run dev
 ## Multiplayer Flow
 
 1. The host creates a room and shares its 6-digit code.
-2. Three additional players join and press Ready.
-3. The host starts once all 4 players are ready.
+2. Up to three additional players can join and optionally press Ready.
+3. The host starts when ready; empty seats are filled with bots.
 4. Bidding proceeds through seats 1–4.
 5. Players follow suit, or play a trump/other suit if unable to follow.
 6. After 13 tricks, the round score is shown.
 7. The host starts the next round until match end.
 
 Cards are shuffled with Node.js cryptographic random values and never sent to opposing player views. Every bid and played card is validated against the server game state.
+
+## Bot Mode
+
+The host can start with one to four human players, without waiting for Ready states. Empty seats are filled with server-controlled bots for the match; bots bid from their own hands and use the same legal-card rules as human players.
 
 ## Tests
 

@@ -69,6 +69,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .host-tag { margin-top: 6px; color: var(--gold); font-size: .68rem; }
 .lobby-footer { display: grid; grid-template-columns: 1fr 180px 180px; gap: 12px; align-items: center; }
 .lobby-footer p { color: #aebbb4; }
+.start-action { display: grid; gap: 5px; }
+.bot-hint { color: #96ad9f; font-size: .68rem; text-align: center; }
 
 .game-screen {
   position: relative;
@@ -142,6 +144,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .position-avatar { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border: 1px solid rgba(244,221,160,.55); border-radius: 50%; background: linear-gradient(145deg, #d9c27f, #8b6a30); color: #142118; font-family: Georgia, serif; font-size: 1.12rem; font-weight: 700; }
 .position-details { min-width: 0; }
 .position-name { overflow: hidden; font-size: .88rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.bot-tag { display: inline-block; margin-left: 4px; padding: 1px 3px; border-radius: 3px; background: rgba(214,186,112,.18); color: var(--gold-bright); font-size: .58rem; font-weight: 700; vertical-align: middle; }
 .position-stats { margin-top: 3px; color: var(--gold-bright); font-size: .69rem; white-space: nowrap; }
 .played-area { position: absolute; z-index: 1; inset: 31%; }
 .played-card { position: absolute; width: 84px; height: 118px; animation: card-arrive .24s cubic-bezier(.2,.8,.25,1) both; }

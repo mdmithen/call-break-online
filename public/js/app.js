@@ -50,7 +50,7 @@ function renderLobby() {
   const me = roomState.players.find((p) => p.playerId === session?.playerId);
   $('#ready-btn').textContent = me?.ready ? 'Unready' : 'Ready';
   $('#ready-btn').style.display = roomState.hostId === session?.playerId ? 'none' : '';
-  $('#start-btn').disabled = !(roomState.hostId === session?.playerId && count === 4 && roomState.players.every((p) => p.ready && p.connected));
+  $('#start-btn').disabled = !(roomState.status === 'lobby' && roomState.hostId === session?.playerId);
   $('#start-btn').style.display = roomState.hostId === session?.playerId ? '' : 'none';
 }
 
@@ -114,7 +114,7 @@ function renderGame() {
     const active = gameState.phase === 'playing' && gameState.currentPlayerId === player.playerId;
     position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}`;
     position.innerHTML = `<div class="position-avatar" aria-hidden="true">${escapeHtml(player.name.charAt(0).toUpperCase())}</div>
-      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}</div>
+      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}</div>
       <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div></div>`;
   }
 
@@ -207,7 +207,7 @@ function renderGame() {
 
   const score = $('#score-panel');
   score.innerHTML = `<div class="eyebrow">SCORES</div>` + gameState.players.map((p) =>
-    `<div class="score-row"><span>${escapeHtml(p.name)}</span><span>${p.bid ?? '—'} / ${p.tricks}</span><strong>${p.score}</strong></div>`
+    `<div class="score-row"><span>${escapeHtml(p.name)}${p.isBot ? ' <span class="bot-tag">BOT</span>' : ''}</span><span>${p.bid ?? '—'} / ${p.tricks}</span><strong>${p.score}</strong></div>`
   ).join('');
 }
 

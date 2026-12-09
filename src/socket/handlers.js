@@ -16,6 +16,48 @@ function registerSocketHandlers(io, rooms) {
       }
     }
 
+    function clearBotTimer(room) {
+      if (room.botTimer) clearTimeout(room.botTimer);
+      room.botTimer = null;
+    }
+
+    function scheduleBotTurn(room) {
+      const game = room.game;
+      const hasConnectedHuman = room.players.some((player) => !player.isBot && player.connected);
+      if (!rooms.rooms.has(room.code) || !game || !hasConnectedHuman ||
+          !['bidding', 'playing'].includes(game.phase)) {
+        clearBotTimer(room);
+        return;
+      }
+      const playerId = game.phase === 'bidding'
+        ? game.currentBidderId()
+        : game.players[game.currentPlayerIndex]?.playerId;
+      const player = game.getPlayer(playerId);
+      if (!player?.isBot || room.botTimer) return;
+
+      room.botTimer = setTimeout(() => {
+        room.botTimer = null;
+        if (!rooms.rooms.has(room.code) || room.game !== game ||
+            !room.players.some((human) => !human.isBot && human.connected)) return;
+        try {
+          if (game.phase === 'bidding' && game.currentBidderId() === playerId) {
+            game.submitBid(playerId, game.estimateBotBid(playerId));
+          } else if (game.phase === 'playing' &&
+              game.players[game.currentPlayerIndex]?.playerId === playerId) {
+            game.playCard(playerId, game.chooseBotCard(playerId).id);
+          } else {
+            return;
+          }
+          emitGame(room);
+          if (game.phase === 'match-end') clearBotTimer(room);
+          else scheduleBotTurn(room);
+        } catch (error) {
+          console.error(`Bot action failed in room ${room.code}:`, error);
+          clearBotTimer(room);
+        }
+      }, 700 + Math.floor(Math.random() * 501));
+    }
+
     socket.on('room:create', ({ name } = {}, ack) => {
       try {
         const { room, player } = rooms.createRoom(name, socket.id);
@@ -71,6 +113,7 @@ function registerSocketHandlers(io, rooms) {
         emitLobby(found.room);
         io.to(found.room.code).emit('game:started');
         emitGame(found.room);
+        scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -83,6 +126,7 @@ function registerSocketHandlers(io, rooms) {
         found.room.game.submitBid(found.player.playerId, Number(bid));
         if (typeof ack === 'function') ack({ ok: true });
         emitGame(found.room);
+        scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -95,6 +139,8 @@ function registerSocketHandlers(io, rooms) {
         const result = found.room.game.playCard(found.player.playerId, cardId);
         if (typeof ack === 'function') ack({ ok: true, result });
         emitGame(found.room);
+        if (found.room.game.phase === 'match-end') clearBotTimer(found.room);
+        else scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -108,6 +154,7 @@ function registerSocketHandlers(io, rooms) {
         found.room.game.nextRound();
         if (typeof ack === 'function') ack({ ok: true });
         emitGame(found.room);
+        scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -119,7 +166,10 @@ function registerSocketHandlers(io, rooms) {
         socket.join(room.code);
         if (typeof ack === 'function') ack({ ok: true, room: rooms.lobbyState(room), playerId });
         emitLobby(room);
-        if (room.game) emitGame(room);
+        if (room.game) {
+          emitGame(room);
+          scheduleBotTurn(room);
+        }
       } catch (error) {
         ackError(ack, error);
       }
@@ -143,10 +193,11 @@ function registerSocketHandlers(io, rooms) {
         }
         emitLobby(found.room);
         emitGame(found.room);
+        scheduleBotTurn(found.room);
       } else {
         found.room.players = found.room.players.filter((p) => p.socketId !== socket.id);
         if (found.room.players.length === 0) {
-          rooms.rooms.delete(found.room.code);
+          rooms.deleteRoom(found.room);
         } else {
           found.room.players.forEach((p, seat) => { p.seat = seat; });
           if (found.room.hostId === found.player.playerId) found.room.hostId = found.room.players[0].playerId;
@@ -160,7 +211,10 @@ function registerSocketHandlers(io, rooms) {
       const found = rooms.disconnect(socket.id);
       if (found) {
         emitLobby(found.room);
-        if (found.room.game) emitGame(found.room);
+        if (found.room.game) {
+          emitGame(found.room);
+          scheduleBotTurn(found.room);
+        }
       }
     });
   });

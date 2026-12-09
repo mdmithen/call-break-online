@@ -62,3 +62,70 @@ test('room supports exactly four players and host starts', () => {
   assert.equal(host.room.status, 'playing');
   assert.equal(host.room.game.phase, 'bidding');
 });
+
+test('host start fills every empty seat with bots without requiring readiness', () => {
+  for (let humanCount = 1; humanCount <= 4; humanCount += 1) {
+    const rooms = new RoomManager();
+    const { room, player: host } = rooms.createRoom('Host', `socket-${humanCount}-0`);
+    for (let seat = 1; seat < humanCount; seat += 1) {
+      rooms.joinRoom(room.code, `Player ${seat + 1}`, `socket-${humanCount}-${seat}`);
+    }
+    assert.equal(room.players.some((player) => player.isBot), false);
+    rooms.start(room.code, host.playerId);
+    assert.equal(room.players.length, 4);
+    assert.equal(room.players.filter((player) => player.isBot).length, 4 - humanCount);
+    assert.equal(new Set(room.players.map((player) => player.seat)).size, 4);
+    const bots = room.players.filter((player) => player.isBot);
+    assert.ok(bots.every((bot) => bot.ready && bot.connected && !bot.socketId));
+    assert.equal(new Set(bots.map((bot) => bot.playerId)).size, bots.length);
+    assert.deepEqual(bots.map((bot) => bot.name), bots.map((_, index) => `Bot ${index + 1}`));
+  }
+});
+
+test('bots submit valid bids and only choose legal cards', () => {
+  const players = [0, 1, 2, 3].map((seat) => ({
+    playerId: seat ? `bot-${seat}` : 'human',
+    name: seat ? `Bot ${seat}` : 'Host',
+    seat,
+    isBot: Boolean(seat),
+    score: 0
+  }));
+  const game = new GameEngine(1);
+  game.start(players);
+  for (const player of game.players) {
+    const bid = player.isBot ? game.estimateBotBid(player.playerId) : 1;
+    assert.ok(Number.isInteger(bid) && bid >= 1 && bid <= 13);
+    game.submitBid(player.playerId, bid);
+  }
+  while (game.phase === 'playing') {
+    const player = game.players[game.currentPlayerIndex];
+    const card = player.isBot
+      ? game.chooseBotCard(player.playerId)
+      : game.getLegalCards(player.playerId)[0];
+    assert.ok(game.getLegalCards(player.playerId).some((legalCard) => legalCard.id === card.id));
+    game.playCard(player.playerId, card.id);
+  }
+  assert.equal(game.phase, 'match-end');
+});
+
+test('one human and three bots finish a 13-trick round', () => {
+  const rooms = new RoomManager();
+  const { room, player: host } = rooms.createRoom('Host', 'socket-human');
+  rooms.start(room.code, host.playerId);
+  const game = room.game;
+  while (game.phase === 'bidding') {
+    const playerId = game.currentBidderId();
+    const player = game.getPlayer(playerId);
+    game.submitBid(playerId, player.isBot ? game.estimateBotBid(playerId) : 1);
+  }
+  while (game.phase === 'playing') {
+    const player = game.players[game.currentPlayerIndex];
+    const card = player.isBot
+      ? game.chooseBotCard(player.playerId)
+      : game.getLegalCards(player.playerId)[0];
+    game.playCard(player.playerId, card.id);
+  }
+  assert.equal(game.phase, 'round-end');
+  assert.equal(game.history.length, 13);
+  assert.equal(game.players.reduce((total, player) => total + player.tricks, 0), 13);
+});
