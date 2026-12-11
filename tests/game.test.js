@@ -108,6 +108,7 @@ test('legal cards include the whole hand when leading a trick', () => {
     { id: 'spade-8', suit: 'spades', value: 8 }
   ];
   const game = gameForLegalCards(hand);
+  game.spadesBroken = true;
   assert.deepEqual(game.getLegalCards('p0'), hand);
 });
 
@@ -121,6 +122,71 @@ test('trump is illegal while a lead-suit card remains, even if it cannot beat', 
   ]);
   assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['heart-3']);
   assert.throws(() => game.playCard('p0', 'spade-8'), /must follow hearts/i);
+});
+
+test('spades cannot be led before they are broken when other suits remain', () => {
+  const game = gameForLegalCards([
+    { id: 'spade-ace', suit: 'spades', value: 14 },
+    { id: 'heart-4', suit: 'hearts', value: 4 },
+    { id: 'club-2', suit: 'clubs', value: 2 }
+  ]);
+  assert.equal(game.spadesBroken, false);
+  assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['heart-4', 'club-2']);
+  assert.throws(() => game.playCard('p0', 'spade-ace'), /spades cannot be led until spades are broken/i);
+});
+
+test('spades may be led before they are broken when they are the whole hand', () => {
+  const game = gameForLegalCards([
+    { id: 'spade-ace', suit: 'spades', value: 14 },
+    { id: 'spade-2', suit: 'spades', value: 2 }
+  ]);
+  assert.deepEqual(game.getLegalCards('p0'), game.players[0].hand);
+});
+
+test('all cards may be led after spades are broken', () => {
+  const game = gameForLegalCards([
+    { id: 'spade-ace', suit: 'spades', value: 14 },
+    { id: 'heart-4', suit: 'hearts', value: 4 }
+  ]);
+  game.spadesBroken = true;
+  assert.deepEqual(game.getLegalCards('p0'), game.players[0].hand);
+});
+
+test('spades-broken rule does not affect following-suit legality', () => {
+  const game = gameForLegalCards([
+    { id: 'heart-5', suit: 'hearts', value: 5 },
+    { id: 'heart-ace', suit: 'hearts', value: 14 },
+    { id: 'spade-king', suit: 'spades', value: 13 }
+  ], [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } }
+  ]);
+  assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['heart-ace']);
+  assert.equal(game.spadesBroken, false);
+});
+
+test('playing a spade as a cut breaks spades until the next round', () => {
+  const game = gameForLegalCards([
+    { id: 'spade-8', suit: 'spades', value: 8 },
+    { id: 'club-2', suit: 'clubs', value: 2 }
+  ], [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } }
+  ]);
+  game.playCard('p0', 'spade-8');
+  assert.equal(game.spadesBroken, true);
+
+  game.phase = 'round-end';
+  game.nextRound();
+  assert.equal(game.spadesBroken, false);
+});
+
+test('bot cannot lead a spade illegally before spades are broken', () => {
+  const game = gameForLegalCards([
+    { id: 'spade-ace', suit: 'spades', value: 14, rank: 'A' },
+    { id: 'heart-2', suit: 'hearts', value: 2, rank: '2' }
+  ]);
+  game.players[0].isBot = true;
+  game.players[0].bid = 1;
+  assert.equal(game.chooseBotCard('p0').suit, 'hearts');
 });
 
 test('round starter rotates clockwise by seat, including bot seats, and wraps', () => {

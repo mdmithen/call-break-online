@@ -87,6 +87,7 @@ async function main() {
   assert.equal(started.ok, true);
   await waitForStates(states, clients, (values) => values.every((state) => state?.dealing === true));
   assert.ok(states.every((state) => state.currentBidderId === null));
+  assert.ok(states.every((state) => state.spadesBroken === false));
   assert.ok(states.every((state) => state.players.every((player) => player.hand === undefined)));
   const earlyBid = await emit(clients[0], 'game:bid', { bid: 2 });
   assert.equal(earlyBid.ok, false);
@@ -152,6 +153,9 @@ async function main() {
       if (lead) {
         const follow = hand.filter((card) => card.suit === lead.suit);
         if (follow.length) candidates = follow;
+      } else if (!states[index].spadesBroken) {
+        const nonSpades = hand.filter((card) => card.suit !== 'spades');
+        if (nonSpades.length) candidates = nonSpades;
       }
       candidates.sort((a, b) => b.value - a.value);
       const card = candidates[0];
@@ -195,6 +199,7 @@ async function main() {
   const finalState = states[0];
   assert.equal(finalState.matchLength, 1);
   assert.equal(finalState.phase, 'match-end');
+  assert.equal(finalState.spadesBroken, true);
   for (const player of finalState.players) {
     const expected = player.tricks >= player.bid
       ? player.bid * 10 + (player.tricks - player.bid)

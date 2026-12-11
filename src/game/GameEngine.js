@@ -6,6 +6,7 @@ class GameEngine {
     this.matchLength = matchLength;
     this.round = 0;
     this.phase = 'waiting';
+    this.spadesBroken = false;
     this.dealing = false;
     this.dealAnimationMs = 2000;
     this.resolveDelayMs = 2000;
@@ -45,6 +46,7 @@ class GameEngine {
 
   deal() {
     const deck = createDeck();
+    this.spadesBroken = false;
     this.players.forEach((p) => { p.hand = []; p.bid = null; p.tricks = 0; });
     deck.forEach((card, index) => this.players[index % 4].hand.push(card));
     for (const player of this.players) {
@@ -100,7 +102,10 @@ class GameEngine {
     const playerIndex = this.players.findIndex((p) => p.playerId === playerId);
     if (playerIndex !== this.currentPlayerIndex) throw new Error('It is not your turn');
     const player = this.players[playerIndex];
-    if (this.trick.length === 0) return [...player.hand];
+    if (this.trick.length === 0) {
+      const nonSpades = player.hand.filter((card) => card.suit !== 'spades');
+      return !this.spadesBroken && nonSpades.length ? nonSpades : [...player.hand];
+    }
     const leadSuit = this.trick[0].card.suit;
     const followingCards = player.hand.filter((card) => card.suit === leadSuit);
     if (followingCards.length === 0) return [...player.hand];
@@ -152,6 +157,10 @@ class GameEngine {
     if (cardIndex === -1) throw new Error('Card is not in your hand');
     const card = player.hand[cardIndex];
     if (!legalCards.some((legalCard) => legalCard.id === cardId)) {
+      if (this.trick.length === 0 && !this.spadesBroken && card.suit === 'spades' &&
+          player.hand.some((handCard) => handCard.suit !== 'spades')) {
+        throw new Error('Spades cannot be led until spades are broken.');
+      }
       const leadSuit = this.trick[0]?.card.suit;
       const followingCards = player.hand.filter((handCard) => handCard.suit === leadSuit);
       if (followingCards.length && card.suit === leadSuit &&
@@ -161,6 +170,7 @@ class GameEngine {
       if (followingCards.length) throw new Error(`You must follow ${leadSuit}`);
       throw new Error('That card is not a legal play');
     }
+    if (card.suit === 'spades') this.spadesBroken = true;
     player.hand.splice(cardIndex, 1);
     this.trick.push({ playerId, card });
     if (this.trick.length < 4) {
@@ -231,6 +241,7 @@ class GameEngine {
       round: this.round,
       matchLength: this.matchLength,
       phase: this.phase,
+      spadesBroken: this.spadesBroken,
       dealing: this.dealing && !skipDealAnimation,
       skipDealAnimation: this.dealing && skipDealAnimation,
       dealAnimationMs: this.dealAnimationMs,
