@@ -11,17 +11,32 @@ class GameEngine {
   start(players) {
     this.round = 1;
     this.phase = 'bidding';
-    this.currentBiddingIndex = 0;
-    this.currentPlayerIndex = 0;
+    this.roundStarterIndex = 0;
     this.trick = [];
     this.trickResolving = false;
     this.trickWinner = null;
     this.trickNumber = 1;
     this.history = [];
-    this.players = players.map((p) => ({
-      ...p, hand: [], bid: null, tricks: 0, score: p.score || 0
-    }));
+    this.players = players
+      .map((p, index) => ({
+        ...p,
+        seat: Number.isInteger(p.seat) ? p.seat : index,
+        hand: [],
+        bid: null,
+        tricks: 0,
+        score: p.score || 0,
+        seatOrder: index
+      }))
+      .sort((a, b) => a.seat - b.seat || a.seatOrder - b.seatOrder)
+      .map(({ seatOrder, ...player }) => player);
     this.deal();
+  }
+
+  getRoundStarterIndex() {
+    if (!Number.isInteger(this.roundStarterIndex) ||
+        this.roundStarterIndex < 0 ||
+        this.roundStarterIndex >= this.players.length) return 0;
+    return this.roundStarterIndex;
   }
 
   deal() {
@@ -35,7 +50,9 @@ class GameEngine {
       });
     }
     this.phase = 'bidding';
-    this.currentBiddingIndex = 0;
+    this.currentBiddingIndex = this.getRoundStarterIndex();
+    this.currentPlayerIndex = this.currentBiddingIndex;
+    this.bidsSubmitted = 0;
     this.trickResolving = false;
     this.trickWinner = null;
   }
@@ -50,10 +67,11 @@ class GameEngine {
     if (this.players[this.currentBiddingIndex].playerId !== playerId) throw new Error('It is not your turn to bid');
     if (!Number.isInteger(bid) || bid < 1 || bid > 13) throw new Error('Bid must be between 1 and 13');
     this.players[this.currentBiddingIndex].bid = bid;
-    this.currentBiddingIndex += 1;
-    if (this.currentBiddingIndex >= this.players.length) {
+    this.bidsSubmitted += 1;
+    this.currentBiddingIndex = (this.currentBiddingIndex + 1) % this.players.length;
+    if (this.bidsSubmitted >= this.players.length) {
       this.phase = 'playing';
-      this.currentPlayerIndex = 0;
+      this.currentPlayerIndex = this.getRoundStarterIndex();
       this.trick = [];
       this.trickNumber = 1;
     }
@@ -176,16 +194,18 @@ class GameEngine {
     this.trickNumber = 1;
     this.trick = [];
     this.history = [];
-    this.currentPlayerIndex = (this.round - 1) % 4;
-    this.currentBiddingIndex = this.currentPlayerIndex;
+    this.roundStarterIndex = (this.getRoundStarterIndex() + 1) % this.players.length;
     this.deal();
   }
 
   getPublicState(viewerId) {
+    const roundStarter = this.players[this.getRoundStarterIndex()];
     return {
       round: this.round,
       matchLength: this.matchLength,
       phase: this.phase,
+      roundStarterId: roundStarter?.playerId,
+      roundStarterSeat: roundStarter?.seat,
       currentBidderId: this.phase === 'bidding' ? this.currentBidderId() : null,
       currentPlayerId: this.phase === 'playing' && !this.trickResolving
         ? this.players[this.currentPlayerIndex]?.playerId

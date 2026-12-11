@@ -114,7 +114,7 @@ function renderGame() {
     const active = gameState.phase === 'playing' && gameState.currentPlayerId === player.playerId;
     position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}`;
     position.innerHTML = `<div class="position-avatar" aria-hidden="true">${escapeHtml(player.name.charAt(0).toUpperCase())}</div>
-      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}</div>
+      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}${player.playerId === gameState.roundStarterId ? ' <span class="bot-tag">STARTER</span>' : ''}</div>
       <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div></div>`;
   }
 

@@ -27,6 +27,54 @@ test('game deals 13 cards to each player and validates bids', () => {
   assert.equal(game.currentPlayerIndex, 0);
 });
 
+test('round starter rotates clockwise by seat, including bot seats, and wraps', () => {
+  const players = [
+    { playerId: 'bot-2', name: 'Bot 2', seat: 2, isBot: true, score: 0 },
+    { playerId: 'human', name: 'Host', seat: 0, score: 0 },
+    { playerId: 'bot-3', name: 'Bot 3', seat: 3, isBot: true, score: 0 },
+    { playerId: 'bot-1', name: 'Bot 1', seat: 1, isBot: true, score: 0 }
+  ];
+  const game = new GameEngine(5);
+  game.start(players);
+
+  for (let expectedSeat = 0; expectedSeat <= 4; expectedSeat += 1) {
+    const starterSeat = expectedSeat % 4;
+    const starter = game.players.find((player) => player.seat === starterSeat);
+    const state = game.getPublicState(starter.playerId);
+    assert.equal(state.roundStarterSeat, starterSeat);
+    assert.equal(state.roundStarterId, starter.playerId);
+    assert.equal(game.currentBidderId(), starter.playerId);
+
+    for (let offset = 0; offset < 4; offset += 1) {
+      const bidder = game.players.find((player) => player.seat === (starterSeat + offset) % 4);
+      game.submitBid(bidder.playerId, bidder.isBot ? game.estimateBotBid(bidder.playerId) : 1);
+    }
+    assert.equal(game.players[game.currentPlayerIndex].playerId, starter.playerId);
+
+    let firstTrick = true;
+    while (game.phase === 'playing') {
+      const player = game.players[game.currentPlayerIndex];
+      const card = player.isBot
+        ? game.chooseBotCard(player.playerId)
+        : game.getLegalCards(player.playerId)[0];
+      if (firstTrick && game.trick.length === 0) {
+        assert.equal(player.playerId, starter.playerId);
+        firstTrick = false;
+      }
+      const result = game.playCard(player.playerId, card.id);
+      if (result.resolving) {
+        const winnerId = game.getTrickWinner(game.trick).playerId;
+        game.resolveTrick();
+        if (game.phase === 'playing' && game.trickNumber === 2) {
+          assert.equal(game.players[game.currentPlayerIndex].playerId, winnerId);
+        }
+      }
+    }
+    assert.equal(game.history.length, 13);
+    if (expectedSeat < 4) game.nextRound();
+  }
+});
+
 test('trump beats a non-trump and winner leads', () => {
   const players = [0, 1, 2, 3].map((seat) => ({
     playerId: `p${seat}`, name: `Player ${seat}`, seat, score: 0
