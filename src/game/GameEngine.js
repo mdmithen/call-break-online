@@ -2,8 +2,9 @@ const { createDeck } = require('./deck');
 const { scoreRound } = require('./scoring');
 
 class GameEngine {
-  constructor(matchLength = 5) {
-    this.matchLength = matchLength;
+  constructor(matchLength = 0, targetScore = Number(process.env.TARGET_SCORE) || 29) {
+    this.matchLength = Number.isInteger(matchLength) && matchLength > 0 ? matchLength : 0;
+    this.targetScore = Number.isInteger(targetScore) && targetScore > 0 ? targetScore : 29;
     this.round = 0;
     this.phase = 'waiting';
     this.spadesBroken = false;
@@ -172,7 +173,7 @@ class GameEngine {
     }
     if (card.suit === 'spades') this.spadesBroken = true;
     player.hand.splice(cardIndex, 1);
-    this.trick.push({ playerId, card });
+    this.trick.push({ playerId, seat: player.seat, card });
     if (this.trick.length < 4) {
       this.currentPlayerIndex = (this.currentPlayerIndex + 1) % 4;
       return { complete: false };
@@ -220,7 +221,9 @@ class GameEngine {
     const roundResults = scoreRound(this.players);
     this.roundResults = roundResults;
     this.phase = 'round-end';
-    if (this.round >= this.matchLength) {
+    const targetReached = this.players.some((player) => player.score >= this.targetScore);
+    const safetyCapReached = this.matchLength > 0 && this.round >= this.matchLength;
+    if (targetReached || safetyCapReached) {
       this.phase = 'match-end';
     }
   }
@@ -239,7 +242,8 @@ class GameEngine {
     const roundStarter = this.players[this.getRoundStarterIndex()];
     return {
       round: this.round,
-      matchLength: this.matchLength,
+      matchLength: this.matchLength || null,
+      targetScore: this.targetScore,
       phase: this.phase,
       spadesBroken: this.spadesBroken,
       dealing: this.dealing && !skipDealAnimation,
@@ -254,7 +258,7 @@ class GameEngine {
         ? this.players[this.currentPlayerIndex]?.playerId
         : null,
       trickNumber: this.trickNumber,
-      trick: this.trick.map((p) => ({ playerId: p.playerId, card: p.card })),
+      trick: this.trick.map((p) => ({ playerId: p.playerId, seat: p.seat, card: p.card })),
       trickResolving: this.trickResolving,
       trickWinner: this.trickResolving ? this.trickWinner : null,
       history: this.history,

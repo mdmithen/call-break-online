@@ -156,9 +156,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .played-card.collecting { z-index: 5; transform: none; transform-origin: center; }
 .played-card .card { width: 100%; height: 100%; }
 .played-card[data-seat="0"] { bottom: -38px; left: 50%; transform: translateX(-50%); }
-.played-card[data-seat="1"] { top: 50%; left: -32px; transform: translateY(-50%) rotate(-90deg); }
+.played-card[data-seat="1"] { top: 50%; right: -32px; transform: translateY(-50%) rotate(90deg); }
 .played-card[data-seat="2"] { top: -36px; left: 50%; transform: translateX(-50%) rotate(180deg); }
-.played-card[data-seat="3"] { top: 50%; right: -32px; transform: translateY(-50%) rotate(90deg); }
+.played-card[data-seat="3"] { top: 50%; left: -32px; transform: translateY(-50%) rotate(-90deg); }
 .played-area.trick-won { animation: trick-glow .8s ease-out; }
 
 .card {
@@ -268,9 +268,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .player-position.right { top: 18%; right: 10px; transform: translateY(-50%); }
   .played-card { width: 64px; height: 92px; }
   .played-card[data-seat="0"] { bottom: -30px; }
-  .played-card[data-seat="1"] { left: -25px; }
+  .played-card[data-seat="1"] { right: -25px; }
   .played-card[data-seat="2"] { top: -30px; }
-  .played-card[data-seat="3"] { right: -25px; }
+  .played-card[data-seat="3"] { left: -25px; }
   .played-card .card { padding: 5px; }
   .played-card .card-suit { font-size: 2.45rem; }
   .played-card .card-rank { font-size: .9rem; }
@@ -310,9 +310,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .played-area { inset: 32%; }
   .played-card { width: 48px; height: 68px; }
   .played-card[data-seat="0"] { bottom: -22px; }
-  .played-card[data-seat="1"] { left: -19px; }
+  .played-card[data-seat="1"] { right: -19px; }
   .played-card[data-seat="2"] { top: -22px; }
-  .played-card[data-seat="3"] { right: -19px; }
+  .played-card[data-seat="3"] { left: -19px; }
   .played-card .card { padding: 4px; border-radius: 7px; }
   .played-card .card::before { inset: 3px; }
   .played-card .card-corner { width: 13px; }

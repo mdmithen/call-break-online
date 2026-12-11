@@ -205,9 +205,9 @@ async function main() {
   assert.equal(finalState.phase, 'match-end');
   assert.equal(finalState.spadesBroken, true);
   for (const player of finalState.players) {
-    const expected = player.tricks >= player.bid
-      ? player.bid * 10 + (player.tricks - player.bid)
-      : -player.bid * 10;
+    const expected = player.tricks === player.bid || player.tricks === player.bid + 1
+      ? player.bid
+      : -player.bid;
     assert.equal(player.score, expected);
   }
 

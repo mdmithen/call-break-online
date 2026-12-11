@@ -1,8 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const { createDeck } = require('../src/game/deck');
+const { calculateRoundScore } = require('../src/game/scoring');
 const GameEngine = require('../src/game/GameEngine');
 const RoomManager = require('../src/room/RoomManager');
+
+function loadAppFunction(name) {
+  const source = fs.readFileSync(require.resolve('../public/js/app.js'), 'utf8');
+  const match = source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
+  assert.ok(match, `Expected ${name} helper in the frontend`);
+  return vm.runInNewContext(`(${match[0]})`);
+}
 
 function gameForLegalCards(hand, trick = []) {
   const players = [0, 1, 2, 3].map((seat) => ({
@@ -22,6 +32,77 @@ test('deck contains 52 unique cards', () => {
   assert.equal(deck.length, 52);
   assert.equal(new Set(deck.map((card) => card.id)).size, 52);
   assert.equal(deck.filter((card) => card.suit === 'spades').length, 13);
+});
+
+test('calculateRoundScore applies the bid-based scoring boundaries', () => {
+  assert.equal(calculateRoundScore(4, 3), -4);
+  assert.equal(calculateRoundScore(4, 4), 4);
+  assert.equal(calculateRoundScore(4, 5), 4);
+  assert.equal(calculateRoundScore(4, 6), -4);
+  assert.equal(calculateRoundScore(4, 8), -4);
+  assert.equal(calculateRoundScore(1, 1), 1);
+  assert.equal(calculateRoundScore(1, 3), -1);
+  assert.equal(calculateRoundScore(8, 8), 8);
+  assert.equal(calculateRoundScore(8, 10), -8);
+});
+
+test('match ends at the target score and the highest total wins', () => {
+  const players = [0, 1, 2, 3].map((seat) => ({
+    playerId: `p${seat}`, name: `Player ${seat}`, seat, score: 0
+  }));
+  const game = new GameEngine(0, 29);
+  game.start(players);
+  game.players[0].bid = 1;
+  game.players[0].tricks = 1;
+  game.players[0].score = 28;
+  game.players[1].bid = 2;
+  game.players[1].tricks = 3;
+  game.players[1].score = 28;
+
+  game.completeRound();
+
+  assert.equal(game.phase, 'match-end');
+  assert.equal(game.players[0].score, 29);
+  assert.equal(game.players[1].score, 30);
+  assert.equal([...game.players].sort((a, b) => b.score - a.score)[0].playerId, 'p1');
+  assert.equal(game.getPublicState('p0').targetScore, 29);
+});
+
+test('relative table mapping follows the existing player-position layout', () => {
+  const getRelativePosition = loadAppFunction('getRelativePosition');
+  const positionName = loadAppFunction('positionName');
+  const expected = [
+    ['bottom', 'right', 'top', 'left'],
+    ['left', 'bottom', 'right', 'top'],
+    ['top', 'left', 'bottom', 'right'],
+    ['right', 'top', 'left', 'bottom']
+  ];
+
+  for (let mySeat = 0; mySeat < 4; mySeat += 1) {
+    for (let seat = 0; seat < 4; seat += 1) {
+      assert.equal(positionName(getRelativePosition(seat, mySeat)), expected[mySeat][seat]);
+    }
+  }
+});
+
+test('trick entries retain the seat and player id of each card played', () => {
+  const players = [0, 1, 2, 3].map((seat) => ({
+    playerId: `p${seat}`, name: `Player ${seat}`, seat, score: 0
+  }));
+  const game = new GameEngine();
+  game.start(players);
+  game.phase = 'playing';
+  game.currentPlayerIndex = 2;
+  game.players[2].hand = [{ id: 'heart-5', suit: 'hearts', value: 5 }];
+  game.players[3].hand = [{ id: 'heart-6', suit: 'hearts', value: 6 }];
+
+  game.playCard('p2', 'heart-5');
+  game.playCard('p3', 'heart-6');
+
+  assert.deepEqual(
+    game.getPublicState('p0').trick.map(({ seat, playerId }) => ({ seat, playerId })),
+    [{ seat: 2, playerId: 'p2' }, { seat: 3, playerId: 'p3' }]
+  );
 });
 
 test('game deals 13 cards to each player and validates bids', () => {

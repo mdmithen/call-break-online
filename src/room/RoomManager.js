@@ -93,7 +93,7 @@ class RoomManager {
       botNumber += 1;
     }
     room.status = 'playing';
-    room.game = new GameEngine(Number(process.env.MATCH_LENGTH) || 5);
+    room.game = new GameEngine(Number(process.env.MATCH_LENGTH) || 0);
     room.game.start(room.players);
   }
 

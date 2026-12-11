@@ -87,11 +87,13 @@ function cardHtml(card) {
   </div>`;
 }
 
-function relativeSeat(seat) {
-  if (!gameState) return 0;
-  const me = gameState.players.find((p) => p.playerId === session.playerId);
-  if (!me) return seat;
-  return (seat - me.seat + 4) % 4;
+function getRelativePosition(seat, mySeat) {
+  return (seat - mySeat + 4) % 4;
+}
+
+function getMySeat() {
+  const me = gameState?.players.find((player) => player.playerId === session?.playerId);
+  return Number.isInteger(me?.seat) ? me.seat : 0;
 }
 
 function positionName(relative) {
@@ -121,7 +123,7 @@ function startDealAnimation() {
       const seat = (startSeat + index % 4) % 4;
       const player = gameState.players.find((item) => item.seat === seat);
       if (!player) continue;
-      const position = $(`#position-${positionName(relativeSeat(player.seat))}`);
+      const position = $(`#position-${positionName(getRelativePosition(player.seat, getMySeat()))}`);
       const target = position.getBoundingClientRect();
       const card = document.createElement('div');
       card.className = 'deal-card';
@@ -148,7 +150,7 @@ function clearTrickAnimationTimers() {
 
 function startTrickCollection() {
   const winner = gameState.players.find((player) => player.playerId === gameState.trickWinner);
-  const winnerPositionId = winner && `position-${positionName(relativeSeat(winner.seat))}`;
+  const winnerPositionId = winner && `position-${positionName(getRelativePosition(winner.seat, getMySeat()))}`;
   const area = $('#played-area');
   if (!winnerPositionId || !area.children.length) return;
 
@@ -238,12 +240,14 @@ function renderGame() {
   }
   previousHistoryLength = gameState.history.length;
   $('#game-code').textContent = session.code;
-  $('#round-label').textContent = `Round ${gameState.round}/${gameState.matchLength}`;
+  $('#round-label').textContent = gameState.matchLength
+    ? `Round ${gameState.round}/${gameState.matchLength}`
+    : `Round ${gameState.round}`;
   $('#trick-label').textContent = `Trick ${Math.min(gameState.trickNumber, 13)}`;
 
   ['top', 'bottom', 'left', 'right'].forEach((name) => { $(`#position-${name}`).innerHTML = ''; });
   for (const player of gameState.players) {
-    const rel = relativeSeat(player.seat);
+    const rel = getRelativePosition(player.seat, getMySeat());
     const position = $(`#position-${positionName(rel)}`);
     const activePlayerId = gameState.dealing || gameState.skipDealAnimation || gameState.trickResolving
       ? null
@@ -267,8 +271,9 @@ function renderGame() {
     renderedTrickKey = trickKey;
     for (const play of gameState.trick) {
       const player = gameState.players.find((p) => p.playerId === play.playerId);
-      if (!player) continue;
-      const rel = relativeSeat(player.seat);
+      const seat = Number.isInteger(play.seat) ? play.seat : player?.seat;
+      if (!Number.isInteger(seat)) continue;
+      const rel = getRelativePosition(seat, getMySeat());
       const el = document.createElement('div');
       const isWinner = gameState.trickResolving && gameState.trickWinner === play.playerId;
       el.className = `played-card${isWinner ? ' trick-winner' : gameState.trickResolving ? ' trick-dim' : ''}`;

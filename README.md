@@ -14,12 +14,11 @@ A real-time 4-player Call Break game built with Node.js, Express, and Socket.IO.
 
 ## Scoring Variant
 
-The project uses a fixed 5-round match by default:
+Each round, a player scores `+bid` for winning exactly their bid or one overtrick. For any other
+trick count, they score `-bid`. The match ends when any player's total reaches 29 points.
 
-- A made bid: `bid × 10 + overtricks`
-- A missed bid: `-bid × 10`
-
-Set `MATCH_LENGTH` to change the number of rounds.
+Set `TARGET_SCORE` to change the default 29-point target. `MATCH_LENGTH` can optionally set a
+safety cap on the number of rounds; it is unset by default.
 
 ## Local Development
 
@@ -41,7 +40,8 @@ npm run dev
 ## Environment Variables
 
 - `PORT`: HTTP port, default `3000`
-- `MATCH_LENGTH`: rounds per match, default `5`
+- `TARGET_SCORE`: match-ending score target, default `29`
+- `MATCH_LENGTH`: optional maximum rounds per match; unset by default
 - `CORS_ORIGIN`: comma-separated allowed origins, or `*` for unrestricted development
 
 ## Multiplayer Flow
@@ -75,7 +75,7 @@ npm run test:e2e
 2. Create a Render Web Service.
 3. Set build command to `npm install`.
 4. Set start command to `npm start`.
-5. Configure `NODE_VERSION=18`, `MATCH_LENGTH=5`, and optional `CORS_ORIGIN`.
+5. Configure `NODE_VERSION=18`, optional `TARGET_SCORE`/`MATCH_LENGTH`, and optional `CORS_ORIGIN`.
 6. Deploy and use the Render HTTPS URL.
 
 Render supports WebSockets; keep session affinity enabled for normal Socket.IO operation.

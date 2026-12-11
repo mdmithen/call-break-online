@@ -1,16 +1,15 @@
+function calculateRoundScore(bid, tricks) {
+  return tricks === bid || tricks === bid + 1 ? bid : -bid;
+}
+
 function scoreRound(players) {
   return players.map((player) => {
     const bid = player.bid;
     const won = player.tricks;
-    let roundScore;
-    if (won >= bid) {
-      roundScore = bid * 10 + (won - bid);
-    } else {
-      roundScore = -bid * 10;
-    }
+    const roundScore = calculateRoundScore(bid, won);
     player.score = (player.score || 0) + roundScore;
     return { playerId: player.playerId, bid, won, roundScore, score: player.score };
   });
 }
 
-module.exports = { scoreRound };
+module.exports = { calculateRoundScore, scoreRound };
