@@ -90,7 +90,14 @@ class GameEngine {
     if (this.trick.length === 0) return [...player.hand];
     const leadSuit = this.trick[0].card.suit;
     const followingCards = player.hand.filter((card) => card.suit === leadSuit);
-    return followingCards.length ? followingCards : [...player.hand];
+    if (followingCards.length === 0) return [...player.hand];
+    const highestLeadSuitValue = Math.max(
+      ...this.trick
+        .filter((play) => play.card.suit === leadSuit)
+        .map((play) => play.card.value)
+    );
+    const beatingCards = followingCards.filter((card) => card.value > highestLeadSuitValue);
+    return beatingCards.length ? beatingCards : followingCards;
   }
 
   estimateBotBid(playerId) {
@@ -132,7 +139,14 @@ class GameEngine {
     if (cardIndex === -1) throw new Error('Card is not in your hand');
     const card = player.hand[cardIndex];
     if (!legalCards.some((legalCard) => legalCard.id === cardId)) {
-      throw new Error(`You must follow ${this.trick[0].card.suit}`);
+      const leadSuit = this.trick[0]?.card.suit;
+      const followingCards = player.hand.filter((handCard) => handCard.suit === leadSuit);
+      if (followingCards.length && card.suit === leadSuit &&
+          legalCards.some((legalCard) => legalCard.value > card.value)) {
+        throw new Error(`You must beat the highest ${leadSuit} card if possible`);
+      }
+      if (followingCards.length) throw new Error(`You must follow ${leadSuit}`);
+      throw new Error('That card is not a legal play');
     }
     player.hand.splice(cardIndex, 1);
     this.trick.push({ playerId, card });

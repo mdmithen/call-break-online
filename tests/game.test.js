@@ -4,6 +4,19 @@ const { createDeck } = require('../src/game/deck');
 const GameEngine = require('../src/game/GameEngine');
 const RoomManager = require('../src/room/RoomManager');
 
+function gameForLegalCards(hand, trick = []) {
+  const players = [0, 1, 2, 3].map((seat) => ({
+    playerId: `p${seat}`, name: `Player ${seat}`, seat, score: 0
+  }));
+  const game = new GameEngine();
+  game.start(players);
+  game.phase = 'playing';
+  game.currentPlayerIndex = 0;
+  game.players[0].hand = hand;
+  game.trick = trick;
+  return game;
+}
+
 test('deck contains 52 unique cards', () => {
   const deck = createDeck();
   assert.equal(deck.length, 52);
@@ -25,6 +38,68 @@ test('game deals 13 cards to each player and validates bids', () => {
   for (let seat = 0; seat < 4; seat += 1) game.submitBid(`p${seat}`, 3);
   assert.equal(game.phase, 'playing');
   assert.equal(game.currentPlayerIndex, 0);
+});
+
+test('legal cards require beating the highest lead-suit card when possible', () => {
+  const hand = [
+    { id: 'heart-ace', suit: 'hearts', value: 14 },
+    { id: 'heart-3', suit: 'hearts', value: 3 },
+    { id: 'heart-5', suit: 'hearts', value: 5 },
+    { id: 'spade-8', suit: 'spades', value: 8 }
+  ];
+  const game = gameForLegalCards(hand, [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } },
+    { playerId: 'p2', card: { id: 'heart-king', suit: 'hearts', value: 13 } }
+  ]);
+  assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['heart-ace']);
+  assert.throws(() => game.playCard('p0', 'heart-3'), /beat the highest hearts card/i);
+});
+
+test('legal cards allow any lead-suit card when none can beat the current high card', () => {
+  const game = gameForLegalCards([
+    { id: 'heart-3', suit: 'hearts', value: 3 },
+    { id: 'heart-5', suit: 'hearts', value: 5 },
+    { id: 'spade-8', suit: 'spades', value: 8 }
+  ], [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } },
+    { playerId: 'p2', card: { id: 'heart-king', suit: 'hearts', value: 13 } }
+  ]);
+  assert.deepEqual(
+    game.getLegalCards('p0').map((card) => card.id),
+    ['heart-3', 'heart-5']
+  );
+});
+
+test('legal cards allow any suit, including trump, when unable to follow suit', () => {
+  const hand = [
+    { id: 'spade-8', suit: 'spades', value: 8 },
+    { id: 'diamond-2', suit: 'diamonds', value: 2 }
+  ];
+  const game = gameForLegalCards(hand, [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } }
+  ]);
+  assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['spade-8', 'diamond-2']);
+});
+
+test('legal cards include the whole hand when leading a trick', () => {
+  const hand = [
+    { id: 'heart-3', suit: 'hearts', value: 3 },
+    { id: 'spade-8', suit: 'spades', value: 8 }
+  ];
+  const game = gameForLegalCards(hand);
+  assert.deepEqual(game.getLegalCards('p0'), hand);
+});
+
+test('trump is illegal while a lead-suit card remains, even if it cannot beat', () => {
+  const game = gameForLegalCards([
+    { id: 'heart-3', suit: 'hearts', value: 3 },
+    { id: 'spade-8', suit: 'spades', value: 8 }
+  ], [
+    { playerId: 'p1', card: { id: 'heart-10', suit: 'hearts', value: 10 } },
+    { playerId: 'p2', card: { id: 'heart-king', suit: 'hearts', value: 13 } }
+  ]);
+  assert.deepEqual(game.getLegalCards('p0').map((card) => card.id), ['heart-3']);
+  assert.throws(() => game.playCard('p0', 'spade-8'), /must follow hearts/i);
 });
 
 test('round starter rotates clockwise by seat, including bot seats, and wraps', () => {
