@@ -144,11 +144,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .position-avatar { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border: 1px solid rgba(244,221,160,.55); border-radius: 50%; background: linear-gradient(145deg, #d9c27f, #8b6a30); color: #142118; font-family: Georgia, serif; font-size: 1.12rem; font-weight: 700; }
 .position-details { min-width: 0; }
 .position-name { overflow: hidden; font-size: .88rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.position-name.turn-glow { display: inline-block; margin: -2px -6px; padding: 2px 6px; border-radius: 6px; background: rgba(244,221,160,.12); box-shadow: 0 0 14px rgba(244,221,160,.58); animation: name-glow 1.6s ease-in-out infinite; }
 .bot-tag { display: inline-block; margin-left: 4px; padding: 1px 3px; border-radius: 3px; background: rgba(214,186,112,.18); color: var(--gold-bright); font-size: .58rem; font-weight: 700; vertical-align: middle; }
 .position-stats { margin-top: 3px; color: var(--gold-bright); font-size: .69rem; white-space: nowrap; }
 .played-area { position: absolute; z-index: 1; inset: 31%; }
 .played-card { position: absolute; width: 84px; height: 118px; animation: card-arrive .24s cubic-bezier(.2,.8,.25,1) both; }
-.played-card.trick-winner { filter: drop-shadow(0 0 8px var(--gold-bright)); }
+.played-card.trick-winner { filter: drop-shadow(0 0 8px var(--gold-bright)); animation: winner-highlight .4s ease-in-out; }
+.played-card.collecting { z-index: 5; transform: none; transform-origin: center; }
 .played-card .card { width: 100%; height: 100%; }
 .played-card[data-seat="0"] { bottom: -38px; left: 50%; transform: translateX(-50%); }
 .played-card[data-seat="1"] { top: 50%; left: -32px; transform: translateY(-50%) rotate(-90deg); }
@@ -173,6 +175,9 @@ button { -webkit-tap-highlight-color: transparent; }
   font-family: Georgia, "Times New Roman", serif;
   backface-visibility: hidden;
 }
+.deal-animation { position: absolute; z-index: 4; inset: 0; overflow: visible; pointer-events: none; }
+.deal-card { position: absolute; top: 50%; left: 50%; width: 22px; height: 32px; border: 1px solid rgba(244,221,160,.8); border-radius: 4px; background: repeating-linear-gradient(45deg, #173e2d 0 3px, #b69a57 3px 4px); box-shadow: 0 3px 8px rgba(0,0,0,.4); opacity: 0; animation: deal-fly .35s ease-out both; }
+.hand-card.deal-reveal { animation: hand-arrive .32s ease-out both; animation-delay: calc(var(--deal-index) * 18ms); }
 .card::before { position: absolute; inset: 4px; border: 1px solid rgba(72,79,67,.12); border-radius: 7px; content: ""; pointer-events: none; }
 .card.red { color: #b52e3b; }
 .card-corner { position: relative; z-index: 1; display: flex; width: 18px; flex-direction: column; align-items: center; line-height: .92; }
@@ -245,6 +250,10 @@ button { -webkit-tap-highlight-color: transparent; }
 @keyframes card-arrive { from { scale: .8; opacity: 0; } to { scale: 1; opacity: 1; } }
 @keyframes trick-glow { 35% { filter: drop-shadow(0 0 16px rgba(244,221,160,.65)); } }
 @keyframes turn-pulse { 50% { box-shadow: 0 0 0 3px rgba(244,221,160,.1), 0 0 26px rgba(216,180,91,.55); } }
+@keyframes name-glow { 50% { box-shadow: 0 0 19px rgba(244,221,160,.82); } }
+@keyframes winner-highlight { 50% { scale: 1.08; } }
+@keyframes deal-fly { to { transform: translate(calc(-50% + var(--deal-x)), calc(-50% + var(--deal-y))) scale(.82); opacity: .94; } }
+@keyframes hand-arrive { from { transform: translateY(14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
 @media (max-width: 900px) {
   .seat-grid { grid-template-columns: repeat(2, 1fr); }
@@ -341,4 +350,6 @@ button { -webkit-tap-highlight-color: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .deal-animation { display: none; }
+  .played-card.collecting { transform: none !important; transition: opacity .01ms !important; }
 }

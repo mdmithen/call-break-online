@@ -10,6 +10,12 @@ let roomState = null;
 let gameState = null;
 let pendingPlayId = null;
 let previousHistoryLength = 0;
+let dealAnimationRound = null;
+let handRevealRound = null;
+let dealCleanupTimer = null;
+let renderedTrickKey = null;
+let trickSweepTimer = null;
+let trickCleanupTimer = null;
 
 function showOnly(name) {
   Object.values(screens).forEach((screen) => screen.classList.remove('active'));
@@ -91,9 +97,115 @@ function positionName(relative) {
   return ['bottom', 'right', 'top', 'left'][relative];
 }
 
+function clearDealAnimation() {
+  clearTimeout(dealCleanupTimer);
+  dealCleanupTimer = null;
+  document.querySelector('.deal-animation')?.remove();
+}
+
+function startDealAnimation() {
+  if (!gameState.dealing || gameState.skipDealAnimation || dealAnimationRound === gameState.round) return;
+  dealAnimationRound = gameState.round;
+  try {
+    const table = $('.table');
+    const tableRect = table.getBoundingClientRect();
+    const centerX = tableRect.left + tableRect.width / 2;
+    const centerY = tableRect.top + tableRect.height / 2;
+    const root = document.createElement('div');
+    root.className = 'deal-animation';
+    table.appendChild(root);
+
+    const startSeat = Number.isInteger(gameState.roundStarterSeat) ? gameState.roundStarterSeat : 0;
+    for (let index = 0; index < 52; index += 1) {
+      const seat = (startSeat + index % 4) % 4;
+      const player = gameState.players.find((item) => item.seat === seat);
+      if (!player) continue;
+      const position = $(`#position-${positionName(relativeSeat(player.seat))}`);
+      const target = position.getBoundingClientRect();
+      const card = document.createElement('div');
+      card.className = 'deal-card';
+      card.style.setProperty('--deal-x', `${target.left + target.width / 2 - centerX}px`);
+      card.style.setProperty('--deal-y', `${target.top + target.height / 2 - centerY}px`);
+      card.style.animationDelay = `${index * 32}ms`;
+      root.appendChild(card);
+    }
+
+    const duration = Number.isFinite(gameState.dealAnimationMs) ? gameState.dealAnimationMs : 2000;
+    dealCleanupTimer = setTimeout(clearDealAnimation, duration + 100);
+  } catch (error) {
+    console.warn('Deal animation failed:', error);
+    clearDealAnimation();
+  }
+}
+
+function clearTrickAnimationTimers() {
+  clearTimeout(trickSweepTimer);
+  clearTimeout(trickCleanupTimer);
+  trickSweepTimer = null;
+  trickCleanupTimer = null;
+}
+
+function startTrickCollection() {
+  const winner = gameState.players.find((player) => player.playerId === gameState.trickWinner);
+  const winnerPositionId = winner && `position-${positionName(relativeSeat(winner.seat))}`;
+  const area = $('#played-area');
+  if (!winnerPositionId || !area.children.length) return;
+
+  const resolveAt = Number.isFinite(gameState.trickResolveAt)
+    ? gameState.trickResolveAt
+    : Date.now() + (gameState.resolveDelayMs || 2000);
+  trickSweepTimer = setTimeout(() => {
+    trickSweepTimer = null;
+    const remaining = Math.max(0, resolveAt - Date.now());
+    const duration = Math.min(450, Math.max(1, remaining - 25));
+    try {
+      const winnerPosition = $(`#${winnerPositionId}`);
+      if (!winnerPosition) return;
+      const target = winnerPosition.getBoundingClientRect();
+      const areaBounds = area.getBoundingClientRect();
+      const cards = [...area.querySelectorAll('.played-card')];
+      if (!cards.length) return;
+      for (const card of cards) {
+        const bounds = card.getBoundingClientRect();
+        card.style.position = 'absolute';
+        card.style.left = `${bounds.left - areaBounds.left}px`;
+        card.style.top = `${bounds.top - areaBounds.top}px`;
+        card.style.right = 'auto';
+        card.style.bottom = 'auto';
+        card.style.width = `${bounds.width}px`;
+        card.style.height = `${bounds.height}px`;
+        card.style.transform = 'none';
+        card.style.transition = `transform ${duration}ms ease-in-out, opacity ${duration}ms ease-in-out`;
+        card.classList.add('collecting');
+      }
+      void cards[0].offsetWidth;
+      requestAnimationFrame(() => {
+        try {
+          for (const card of cards) {
+            const bounds = card.getBoundingClientRect();
+            card.style.transform = `translate(${target.left + target.width / 2 - (bounds.left + bounds.width / 2)}px, ${target.top + target.height / 2 - (bounds.top + bounds.height / 2)}px) scale(.16)`;
+            card.style.opacity = '0';
+          }
+        } catch (error) {
+          console.warn('Trick collection animation failed:', error);
+          cards.forEach((card) => card.remove());
+        }
+      });
+      trickCleanupTimer = setTimeout(() => cards.forEach((card) => card.remove()), duration + 100);
+    } catch (error) {
+      console.warn('Trick collection animation failed:', error);
+    }
+  }, Math.max(0, resolveAt - Date.now() - 500));
+}
+
 function renderGame() {
   if (!gameState) return;
   showOnly('game');
+  if (gameState.skipDealAnimation) {
+    dealAnimationRound = gameState.round;
+    handRevealRound = gameState.round;
+  }
+  if (!gameState.dealing) clearDealAnimation();
   if (gameState.history.length > previousHistoryLength) {
     const area = $('#played-area');
     area.classList.remove('trick-won');
@@ -111,36 +223,53 @@ function renderGame() {
   for (const player of gameState.players) {
     const rel = relativeSeat(player.seat);
     const position = $(`#position-${positionName(rel)}`);
-    const active = gameState.phase === 'playing' && gameState.currentPlayerId === player.playerId;
+    const activePlayerId = gameState.dealing || gameState.skipDealAnimation || gameState.trickResolving
+      ? null
+      : gameState.phase === 'bidding' ? gameState.currentBidderId
+        : gameState.phase === 'playing' ? gameState.currentPlayerId : null;
+    const isTurn = activePlayerId === player.playerId;
+    const active = isTurn && gameState.phase === 'playing';
     position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}`;
     position.innerHTML = `<div class="position-avatar" aria-hidden="true">${escapeHtml(player.name.charAt(0).toUpperCase())}</div>
-      <div class="position-details"><div class="position-name">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}${player.playerId === gameState.roundStarterId ? ' <span class="bot-tag">STARTER</span>' : ''}</div>
+      <div class="position-details"><div class="position-name${isTurn ? ' turn-glow' : ''}">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}${player.playerId === gameState.roundStarterId ? ' <span class="bot-tag">STARTER</span>' : ''}</div>
       <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div></div>`;
   }
+  if (gameState.dealing) startDealAnimation();
 
   const area = $('#played-area');
-  area.innerHTML = '';
-  for (const play of gameState.trick) {
-    const player = gameState.players.find((p) => p.playerId === play.playerId);
-    const rel = relativeSeat(player.seat);
-    const el = document.createElement('div');
-    el.className = `played-card${gameState.trickResolving && gameState.trickWinner === play.playerId ? ' trick-winner' : ''}`;
-    el.dataset.seat = rel;
-    el.innerHTML = cardHtml(play.card);
-    area.appendChild(el);
+  const trickKey = `${gameState.round}:${gameState.trickNumber}:${gameState.trickResolving}:${gameState.trick.map((play) => `${play.playerId}:${play.card.id}`).join('|')}`;
+  if (trickKey !== renderedTrickKey) {
+    clearTrickAnimationTimers();
+    area.innerHTML = '';
+    renderedTrickKey = trickKey;
+    for (const play of gameState.trick) {
+      const player = gameState.players.find((p) => p.playerId === play.playerId);
+      if (!player) continue;
+      const rel = relativeSeat(player.seat);
+      const el = document.createElement('div');
+      el.className = `played-card${gameState.trickResolving && gameState.trickWinner === play.playerId ? ' trick-winner' : ''}`;
+      el.dataset.seat = rel;
+      el.innerHTML = cardHtml(play.card);
+      area.appendChild(el);
+    }
+    if (gameState.trickResolving) startTrickCollection();
   }
 
   const hand = $('#hand');
   hand.innerHTML = '';
+  const animateHand = !gameState.dealing && !gameState.skipDealAnimation &&
+    dealAnimationRound === gameState.round && handRevealRound !== gameState.round;
+  if (animateHand) handRevealRound = gameState.round;
   const me = gameState.players.find((p) => p.playerId === session.playerId);
-  const isMyTurn = gameState.phase === 'playing' && !gameState.trickResolving && gameState.currentPlayerId === session.playerId;
-  if (me?.hand) {
+  const isMyTurn = !gameState.dealing && !gameState.skipDealAnimation &&
+    gameState.phase === 'playing' && !gameState.trickResolving && gameState.currentPlayerId === session.playerId;
+  if (me?.hand && !gameState.dealing) {
     me.hand.forEach((card, index) => {
       const el = document.createElement('button');
       const red = card.suit === 'hearts' || card.suit === 'diamonds';
       const locked = !isMyTurn || pendingPlayId !== null;
       el.type = 'button';
-      el.className = `card hand-card${red ? ' red' : ''}${locked ? ' disabled' : ''}`;
+      el.className = `card hand-card${red ? ' red' : ''}${locked ? ' disabled' : ''}${animateHand ? ' deal-reveal' : ''}`;
       el.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
       el.style.setProperty('--deal-index', index);
       el.disabled = locked;
@@ -168,7 +297,8 @@ function renderGame() {
 
   const bidPanel = $('#bid-panel');
   bidPanel.innerHTML = '';
-  const bidding = gameState.phase === 'bidding' && gameState.currentBidderId === session.playerId;
+  const bidding = !gameState.dealing && !gameState.skipDealAnimation &&
+    gameState.phase === 'bidding' && gameState.currentBidderId === session.playerId;
   bidPanel.className = `bid-panel${bidding ? ' active' : ''}`;
   if (bidding) {
     for (let bid = 1; bid <= 13; bid += 1) {
@@ -183,7 +313,9 @@ function renderGame() {
 
   const message = $('#action-message');
   message.innerHTML = '';
-  if (gameState.phase === 'bidding') {
+  if (gameState.dealing || gameState.skipDealAnimation) {
+    message.textContent = 'Dealing cards…';
+  } else if (gameState.phase === 'bidding') {
     const bidder = gameState.players.find((p) => p.playerId === gameState.currentBidderId);
     message.textContent = gameState.currentBidderId === session.playerId ? 'Choose your bid' : `${bidder?.name || 'Player'} is bidding`;
   } else if (gameState.phase === 'playing') {
@@ -267,6 +399,12 @@ $('#exit-game').addEventListener('click', () => {
   roomState = null;
   pendingPlayId = null;
   previousHistoryLength = 0;
+  dealAnimationRound = null;
+  handRevealRound = null;
+  renderedTrickKey = null;
+  clearDealAnimation();
+  clearTrickAnimationTimers();
+  $('#played-area').innerHTML = '';
   showOnly('menu');
 });
 
@@ -277,7 +415,14 @@ socket.on('room:update', (room) => {
     renderLobby();
   }
 });
-socket.on('game:started', () => toast('The game has started'));
+socket.on('game:started', () => {
+  dealAnimationRound = null;
+  handRevealRound = null;
+  renderedTrickKey = null;
+  clearDealAnimation();
+  clearTrickAnimationTimers();
+  toast('The game has started');
+});
 socket.on('game:update', (state) => {
   if (pendingPlayId && !state.players.find((p) => p.playerId === session?.playerId)?.hand?.some((card) => card.id === pendingPlayId)) {
     pendingPlayId = null;

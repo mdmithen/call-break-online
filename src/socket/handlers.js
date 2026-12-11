@@ -1,8 +1,12 @@
 function registerSocketHandlers(io, rooms) {
+  const configuredDealAnimationMs = Number(process.env.DEAL_ANIMATION_MS);
+  const DEAL_ANIMATION_MS = Number.isFinite(configuredDealAnimationMs) && configuredDealAnimationMs >= 0
+    ? configuredDealAnimationMs
+    : 2000;
   const configuredResolveDelay = Number(process.env.TRICK_RESOLVE_DELAY_MS);
   const TRICK_RESOLVE_DELAY_MS = Number.isFinite(configuredResolveDelay) && configuredResolveDelay >= 0
     ? configuredResolveDelay
-    : 1800;
+    : 2000;
 
   io.on('connection', (socket) => {
     const ackError = (ack, error) => {
@@ -29,24 +33,57 @@ function registerSocketHandlers(io, rooms) {
     function clearTrickResolveTimer(room) {
       if (room.trickResolveTimer) clearTimeout(room.trickResolveTimer);
       room.trickResolveTimer = null;
+      if (room.game) room.game.trickResolveAt = null;
+    }
+
+    function clearDealTimer(room, finishDealing = false) {
+      if (room.dealTimer) clearTimeout(room.dealTimer);
+      room.dealTimer = null;
+      if (finishDealing) room.game?.finishDealing();
+    }
+
+    function beginDealAnimation(room) {
+      const game = room.game;
+      clearBotTimer(room);
+      clearDealTimer(room);
+      game.beginDealing();
+      emitGame(room);
+      const timer = setTimeout(() => {
+        if (room.dealTimer !== timer) return;
+        room.dealTimer = null;
+        if (!rooms.rooms.has(room.code) || room.game !== game || !game.dealing) return;
+        game.finishDealing();
+        emitGame(room);
+        scheduleBotTurn(room);
+      }, DEAL_ANIMATION_MS);
+      room.dealTimer = timer;
     }
 
     function scheduleTrickResolution(room) {
       const game = room.game;
       if (!game?.trickResolving || room.trickResolveTimer) return;
+      if (!Number.isFinite(game.resolveDelayMs)) game.resolveDelayMs = TRICK_RESOLVE_DELAY_MS;
+      if (!Number.isFinite(game.trickResolveAt)) {
+        game.trickResolveAt = Date.now() + TRICK_RESOLVE_DELAY_MS;
+      }
+      const remainingDelay = Math.max(0, game.trickResolveAt - Date.now());
       room.trickResolveTimer = setTimeout(() => {
         room.trickResolveTimer = null;
         if (!rooms.rooms.has(room.code) || room.game !== game || !game.trickResolving) return;
         try {
           game.resolveTrick();
+          game.trickResolveAt = null;
           emitGame(room);
-          if (game.phase === 'match-end') clearBotTimer(room);
+          if (game.phase === 'match-end') {
+            clearBotTimer(room);
+            clearDealTimer(room);
+          }
           else scheduleBotTurn(room);
         } catch (error) {
           console.error(`Trick resolution failed in room ${room.code}:`, error);
           clearBotTimer(room);
         }
-      }, TRICK_RESOLVE_DELAY_MS);
+      }, remainingDelay);
     }
 
     function scheduleBotTurn(room) {
@@ -55,6 +92,11 @@ function registerSocketHandlers(io, rooms) {
       if (!rooms.rooms.has(room.code) || !game || !hasConnectedHuman) {
         clearBotTimer(room);
         clearTrickResolveTimer(room);
+        clearDealTimer(room, true);
+        return;
+      }
+      if (game.dealing) {
+        clearBotTimer(room);
         return;
       }
       if (game.trickResolving) {
@@ -84,10 +126,10 @@ function registerSocketHandlers(io, rooms) {
           } else {
             return;
           }
-          emitGame(room);
           if (game.trickResolving) scheduleTrickResolution(room);
-          else if (game.phase === 'match-end') clearBotTimer(room);
-          else scheduleBotTurn(room);
+          emitGame(room);
+          if (game.phase === 'match-end') clearBotTimer(room);
+          else if (!game.trickResolving) scheduleBotTurn(room);
         } catch (error) {
           console.error(`Bot action failed in room ${room.code}:`, error);
           clearBotTimer(room);
@@ -146,11 +188,12 @@ function registerSocketHandlers(io, rooms) {
         const found = rooms.findBySocket(socket.id);
         if (!found) throw new Error('You are not in a room');
         rooms.start(found.room.code, found.player.playerId);
+        found.room.game.dealAnimationMs = DEAL_ANIMATION_MS;
+        found.room.game.resolveDelayMs = TRICK_RESOLVE_DELAY_MS;
         if (typeof ack === 'function') ack({ ok: true });
         emitLobby(found.room);
         io.to(found.room.code).emit('game:started');
-        emitGame(found.room);
-        scheduleBotTurn(found.room);
+        beginDealAnimation(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -174,12 +217,13 @@ function registerSocketHandlers(io, rooms) {
         const found = rooms.findBySocket(socket.id);
         if (!found || !found.room.game) throw new Error('No active game');
         const result = found.room.game.playCard(found.player.playerId, cardId);
-        emitGame(found.room);
         if (found.room.game.trickResolving) scheduleTrickResolution(found.room);
+        emitGame(found.room);
         if (typeof ack === 'function') ack({ ok: true, result });
         if (found.room.game.phase === 'match-end') {
           clearBotTimer(found.room);
           clearTrickResolveTimer(found.room);
+          clearDealTimer(found.room);
         }
         else scheduleBotTurn(found.room);
       } catch (error) {
@@ -192,10 +236,10 @@ function registerSocketHandlers(io, rooms) {
         const found = rooms.findBySocket(socket.id);
         if (!found || !found.room.game) throw new Error('No active game');
         if (found.room.hostId !== found.player.playerId) throw new Error('Only the host can continue');
+        clearDealTimer(found.room);
         found.room.game.nextRound();
+        beginDealAnimation(found.room);
         if (typeof ack === 'function') ack({ ok: true });
-        emitGame(found.room);
-        scheduleBotTurn(found.room);
       } catch (error) {
         ackError(ack, error);
       }
@@ -208,9 +252,13 @@ function registerSocketHandlers(io, rooms) {
         if (typeof ack === 'function') ack({ ok: true, room: rooms.lobbyState(room), playerId });
         emitLobby(room);
         if (room.game) {
-          emitGame(room);
           if (room.game.trickResolving) scheduleTrickResolution(room);
-          else scheduleBotTurn(room);
+          if (room.game.dealing) {
+            socket.emit('game:update', room.game.getPublicState(playerId, { skipDealAnimation: true }));
+          } else {
+            emitGame(room);
+            scheduleBotTurn(room);
+          }
         }
       } catch (error) {
         ackError(ack, error);

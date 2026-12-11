@@ -73,6 +73,8 @@ class RoomManager {
     if (humanPlayers.length < 1 || humanPlayers.length > 4) throw new Error('The game requires 1 to 4 human players');
     if (room.botTimer) clearTimeout(room.botTimer);
     room.botTimer = null;
+    if (room.dealTimer) clearTimeout(room.dealTimer);
+    room.dealTimer = null;
     if (room.trickResolveTimer) clearTimeout(room.trickResolveTimer);
     room.trickResolveTimer = null;
     const occupiedSeats = new Set(room.players.map((player) => player.seat));
@@ -128,6 +130,8 @@ class RoomManager {
     if (!room) return;
     if (room.botTimer) clearTimeout(room.botTimer);
     room.botTimer = null;
+    if (room.dealTimer) clearTimeout(room.dealTimer);
+    room.dealTimer = null;
     if (room.trickResolveTimer) clearTimeout(room.trickResolveTimer);
     room.trickResolveTimer = null;
     this.rooms.delete(room.code);

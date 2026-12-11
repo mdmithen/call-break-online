@@ -29,7 +29,8 @@ async function waitForStates(states, clients, predicate) {
 async function main() {
   process.env.PORT = String(port);
   process.env.MATCH_LENGTH = '1';
-  process.env.TRICK_RESOLVE_DELAY_MS = '100';
+  process.env.DEAL_ANIMATION_MS = '50';
+  process.env.TRICK_RESOLVE_DELAY_MS = '50';
   require('../server');
 
   await new Promise((resolve, reject) => {
@@ -84,7 +85,15 @@ async function main() {
   await emit(reconnecting, 'room:ready', { ready: true });
   const started = await emit(clients[0], 'room:start', {});
   assert.equal(started.ok, true);
-  await waitForStates(states, clients, (values) => values.every((state) => state?.phase === 'bidding'));
+  await waitForStates(states, clients, (values) => values.every((state) => state?.dealing === true));
+  assert.ok(states.every((state) => state.currentBidderId === null));
+  assert.ok(states.every((state) => state.players.every((player) => player.hand === undefined)));
+  const earlyBid = await emit(clients[0], 'game:bid', { bid: 2 });
+  assert.equal(earlyBid.ok, false);
+  assert.match(earlyBid.error, /still being dealt/i);
+  await waitForStates(states, clients, (values) =>
+    values.every((state) => state?.phase === 'bidding' && !state.dealing)
+  );
 
   for (let i = 0; i < 4; i += 1) {
     assert.ok(states[i], `Player ${i + 1} did not receive bidding state`);
@@ -153,6 +162,7 @@ async function main() {
         await waitForStates(states, clients, (values) =>
           values.every((state) => state.trickResolving && state.trick.length === 4)
         );
+        assert.ok(states.every((state) => state.resolveDelayMs === 50 && Number.isFinite(state.trickResolveAt)));
         const historyLength = states[0].history.length;
         const tricksWon = states[0].players.reduce((sum, player) => sum + player.tricks, 0);
         const rejectedPlay = await emit(clients[0], 'game:play', { cardId: 'resolving-card' });
@@ -192,6 +202,68 @@ async function main() {
     assert.equal(player.score, expected);
   }
 
+  const botClient = io(url, { transports: ['websocket'], reconnection: false });
+  let botState = null;
+  botClient.on('game:update', (state) => { botState = state; });
+  await waitFor(new Promise((resolve) => botClient.once('connect', resolve)));
+  const botRoom = await emit(botClient, 'room:create', { name: 'Bot Test Host' });
+  assert.equal(botRoom.ok, true);
+  const botGameStarted = await emit(botClient, 'room:start', {});
+  assert.equal(botGameStarted.ok, true);
+  await waitFor(new Promise((resolve, reject) => {
+    const poll = () => {
+      if (botState?.dealing) resolve();
+      else if (Date.now() > deadline) reject(new Error('Timed out waiting for bot-room dealing state'));
+      else setTimeout(poll, 10);
+    };
+    const deadline = Date.now() + 1500;
+    poll();
+  }));
+  assert.ok(botState.players.filter((player) => player.isBot).every((player) => player.bid === null));
+  const botReconnectingClient = io(url, { transports: ['websocket'], reconnection: false });
+  let botReconnectState = null;
+  botReconnectingClient.on('game:update', (state) => { botReconnectState = state; });
+  await waitFor(new Promise((resolve) => botReconnectingClient.once('connect', resolve)));
+  const botReconnect = await emit(botReconnectingClient, 'room:reconnect', {
+    code: botRoom.code,
+    playerId: botRoom.playerId,
+    reconnectToken: botRoom.reconnectToken
+  });
+  assert.equal(botReconnect.ok, true);
+  await waitFor(new Promise((resolve, reject) => {
+    const poll = () => {
+      if (botReconnectState?.skipDealAnimation) resolve();
+      else if (Date.now() > deadline) reject(new Error('Timed out waiting for reconnect state during dealing'));
+      else setTimeout(poll, 10);
+    };
+    const deadline = Date.now() + 1500;
+    poll();
+  }));
+  assert.equal(botReconnectState.dealing, false);
+  assert.equal(botReconnectState.players.find((player) => player.playerId === botRoom.playerId).hand.length, 13);
+  const earlyBotRoomBid = await emit(botReconnectingClient, 'game:bid', { bid: 1 });
+  assert.equal(earlyBotRoomBid.ok, false);
+  await waitFor(new Promise((resolve, reject) => {
+    const poll = () => {
+      if (botReconnectState && !botReconnectState.dealing && !botReconnectState.skipDealAnimation) resolve();
+      else if (Date.now() > deadline) reject(new Error('Timed out waiting for bot-room deal to finish'));
+      else setTimeout(poll, 10);
+    };
+    const deadline = Date.now() + 1500;
+    poll();
+  }));
+  assert.equal((await emit(botReconnectingClient, 'game:bid', { bid: 1 })).ok, true);
+  await waitFor(new Promise((resolve, reject) => {
+    const poll = () => {
+      if (botReconnectState?.players.some((player) => player.isBot && player.bid !== null)) resolve();
+      else if (Date.now() > deadline) reject(new Error('Timed out waiting for first bot bid'));
+      else setTimeout(poll, 10);
+    };
+    const deadline = Date.now() + 1500;
+    poll();
+  }));
+  botReconnectingClient.close();
+  botClient.close();
   clients.forEach((client) => client.close());
   process.exit(0);
 }

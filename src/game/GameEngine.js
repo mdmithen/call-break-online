@@ -6,11 +6,15 @@ class GameEngine {
     this.matchLength = matchLength;
     this.round = 0;
     this.phase = 'waiting';
+    this.dealing = false;
+    this.dealAnimationMs = 2000;
+    this.resolveDelayMs = 2000;
   }
 
   start(players) {
     this.round = 1;
     this.phase = 'bidding';
+    this.dealing = false;
     this.roundStarterIndex = 0;
     this.trick = [];
     this.trickResolving = false;
@@ -61,7 +65,16 @@ class GameEngine {
     return this.players[this.currentBiddingIndex]?.playerId;
   }
 
+  beginDealing() {
+    this.dealing = true;
+  }
+
+  finishDealing() {
+    this.dealing = false;
+  }
+
   submitBid(playerId, bid) {
+    if (this.dealing) throw new Error('Cards are still being dealt');
     if (this.trickResolving) throw new Error('The trick is resolving');
     if (this.phase !== 'bidding') throw new Error('Bidding is not active');
     if (this.players[this.currentBiddingIndex].playerId !== playerId) throw new Error('It is not your turn to bid');
@@ -212,15 +225,20 @@ class GameEngine {
     this.deal();
   }
 
-  getPublicState(viewerId) {
+  getPublicState(viewerId, { skipDealAnimation = false } = {}) {
     const roundStarter = this.players[this.getRoundStarterIndex()];
     return {
       round: this.round,
       matchLength: this.matchLength,
       phase: this.phase,
+      dealing: this.dealing && !skipDealAnimation,
+      skipDealAnimation: this.dealing && skipDealAnimation,
+      dealAnimationMs: this.dealAnimationMs,
+      resolveDelayMs: this.resolveDelayMs,
+      trickResolveAt: this.trickResolving ? this.trickResolveAt || null : null,
       roundStarterId: roundStarter?.playerId,
       roundStarterSeat: roundStarter?.seat,
-      currentBidderId: this.phase === 'bidding' ? this.currentBidderId() : null,
+      currentBidderId: this.phase === 'bidding' && !this.dealing ? this.currentBidderId() : null,
       currentPlayerId: this.phase === 'playing' && !this.trickResolving
         ? this.players[this.currentPlayerIndex]?.playerId
         : null,
@@ -238,7 +256,7 @@ class GameEngine {
         tricks: p.tricks,
         score: p.score,
         cardsRemaining: p.hand.length,
-        hand: p.playerId === viewerId ? p.hand : undefined
+        hand: p.playerId === viewerId && (!this.dealing || skipDealAnimation) ? p.hand : undefined
       }))
     };
   }

@@ -40,6 +40,27 @@ test('game deals 13 cards to each player and validates bids', () => {
   assert.equal(game.currentPlayerIndex, 0);
 });
 
+test('dealing blocks bids and withholds the hand until the animation ends', () => {
+  const players = [0, 1, 2, 3].map((seat) => ({
+    playerId: `p${seat}`, name: `Player ${seat}`, seat, score: 0
+  }));
+  const game = new GameEngine();
+  game.start(players);
+  game.beginDealing();
+  const dealingState = game.getPublicState('p0');
+  assert.equal(dealingState.dealing, true);
+  assert.equal(dealingState.currentBidderId, null);
+  assert.equal(dealingState.players[0].hand, undefined);
+  assert.throws(() => game.submitBid('p0', 2), /still being dealt/i);
+
+  game.finishDealing();
+  const readyState = game.getPublicState('p0');
+  assert.equal(readyState.dealing, false);
+  assert.equal(readyState.currentBidderId, 'p0');
+  assert.equal(readyState.players[0].hand.length, 13);
+  game.submitBid('p0', 2);
+});
+
 test('legal cards require beating the highest lead-suit card when possible', () => {
   const hand = [
     { id: 'heart-ace', suit: 'hearts', value: 14 },
