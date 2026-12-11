@@ -10,6 +10,7 @@ let roomState = null;
 let gameState = null;
 let pendingPlayId = null;
 let previousHistoryLength = 0;
+let renderedHandSignature = null;
 let dealAnimationRound = null;
 let handRevealRound = null;
 let dealCleanupTimer = null;
@@ -198,6 +199,27 @@ function startTrickCollection() {
   }, Math.max(0, resolveAt - Date.now() - 500));
 }
 
+function playHandCard(cardId, element) {
+  const isMyTurn = gameState && !gameState.dealing && !gameState.skipDealAnimation &&
+    gameState.phase === 'playing' && !gameState.trickResolving &&
+    gameState.currentPlayerId === session?.playerId;
+  if (!isMyTurn || pendingPlayId !== null) return;
+  pendingPlayId = cardId;
+  renderedHandSignature = null;
+  element.classList.add('selected', 'playing');
+  $('#hand').querySelectorAll('.hand-card').forEach((otherCard) => {
+    otherCard.disabled = true;
+    otherCard.classList.add('disabled');
+  });
+  socket.emit('game:play', { cardId }, (res) => {
+    if (!res.ok) {
+      pendingPlayId = null;
+      toast(res.error);
+      renderGame();
+    }
+  });
+}
+
 function renderGame() {
   if (!gameState) return;
   showOnly('game');
@@ -258,43 +280,61 @@ function renderGame() {
   }
 
   const hand = $('#hand');
-  hand.innerHTML = '';
   const animateHand = !gameState.dealing && !gameState.skipDealAnimation &&
     dealAnimationRound === gameState.round && handRevealRound !== gameState.round;
   if (animateHand) handRevealRound = gameState.round;
   const me = gameState.players.find((p) => p.playerId === session.playerId);
   const isMyTurn = !gameState.dealing && !gameState.skipDealAnimation &&
     gameState.phase === 'playing' && !gameState.trickResolving && gameState.currentPlayerId === session.playerId;
-  if (me?.hand && !gameState.dealing) {
-    me.hand.forEach((card, index) => {
-      const el = document.createElement('button');
+  const handCards = !gameState.dealing ? me?.hand || [] : [];
+  const handSignature = [
+    session.playerId,
+    gameState.round,
+    gameState.phase,
+    gameState.dealing,
+    gameState.skipDealAnimation,
+    handCards.map((card) => card.id).join(','),
+    isMyTurn,
+    pendingPlayId
+  ].join('|');
+  if (handSignature !== renderedHandSignature) {
+    const existing = new Map([...hand.querySelectorAll('.hand-card')].map((card) => [card.dataset.cardId, card]));
+    const orderedCards = [];
+    const locked = !isMyTurn || pendingPlayId !== null;
+    handCards.forEach((card, index) => {
+      let el = existing.get(card.id);
+      if (el) {
+        existing.delete(card.id);
+      } else {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'card hand-card';
+        el.dataset.cardId = card.id;
+        el.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
+        el.innerHTML = cardFaceHtml(card);
+        el.addEventListener('click', () => playHandCard(el.dataset.cardId, el));
+      }
       const red = card.suit === 'hearts' || card.suit === 'diamonds';
-      const locked = !isMyTurn || pendingPlayId !== null;
-      el.type = 'button';
-      el.className = `card hand-card${red ? ' red' : ''}${locked ? ' disabled' : ''}${animateHand ? ' deal-reveal' : ''}`;
-      el.setAttribute('aria-label', `${card.rank} of ${card.suit}`);
-      el.style.setProperty('--deal-index', index);
+      el.classList.toggle('red', red);
+      el.classList.toggle('disabled', locked);
+      el.classList.toggle('selected', pendingPlayId === card.id);
+      el.classList.toggle('playing', pendingPlayId === card.id);
       el.disabled = locked;
-      el.innerHTML = cardFaceHtml(card);
-      el.addEventListener('click', () => {
-        if (!isMyTurn || pendingPlayId !== null) return;
-        pendingPlayId = card.id;
-        el.classList.add('selected');
-        hand.querySelectorAll('.hand-card').forEach((otherCard) => {
-          otherCard.disabled = true;
-          otherCard.classList.add('disabled');
-        });
-        el.classList.add('playing');
-        socket.emit('game:play', { cardId: card.id }, (res) => {
-          if (!res.ok) {
-            pendingPlayId = null;
-            toast(res.error);
-            renderGame();
-          }
-        });
-      });
-      hand.appendChild(el);
+      el.style.setProperty('--deal-index', index);
+      if (animateHand) {
+        el.classList.remove('deal-reveal');
+        el.addEventListener('animationend', () => el.classList.remove('deal-reveal'), { once: true });
+        void el.offsetWidth;
+        el.classList.add('deal-reveal');
+      }
+      orderedCards.push(el);
     });
+    existing.forEach((card) => card.remove());
+    orderedCards.forEach((card, index) => {
+      const current = hand.children[index];
+      if (current !== card) hand.insertBefore(card, current || null);
+    });
+    renderedHandSignature = handSignature;
   }
 
   const bidPanel = $('#bid-panel');
@@ -401,6 +441,7 @@ $('#exit-game').addEventListener('click', () => {
   roomState = null;
   pendingPlayId = null;
   previousHistoryLength = 0;
+  renderedHandSignature = null;
   dealAnimationRound = null;
   handRevealRound = null;
   renderedTrickKey = null;
@@ -418,6 +459,7 @@ socket.on('room:update', (room) => {
   }
 });
 socket.on('game:started', () => {
+  renderedHandSignature = null;
   dealAnimationRound = null;
   handRevealRound = null;
   renderedTrickKey = null;

@@ -217,8 +217,6 @@ button { -webkit-tap-highlight-color: transparent; }
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
-  animation: deal-in .32s cubic-bezier(.2,.8,.25,1) both;
-  animation-delay: calc(var(--deal-index, 0) * 18ms);
   transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease;
 }
 .hand-card:first-child { margin-left: 0; }
