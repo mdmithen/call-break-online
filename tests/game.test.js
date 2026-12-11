@@ -253,12 +253,19 @@ test('trump beats a non-trump and winner leads', () => {
   game.players[3].hand = [{ id: '3-spades', suit: 'spades', rank: '3', value: 3 }];
   const result = game.playCard('p3', '3-spades');
   assert.equal(result.resolving, true);
-  assert.equal(game.getPublicState('p3').trick.length, 4);
+  const resolvingState = game.getPublicState('p3');
+  assert.equal(resolvingState.trick.length, 4);
+  assert.equal(resolvingState.trickResolving, true);
+  assert.equal(resolvingState.trickWinner, game.getTrickWinner(resolvingState.trick).playerId);
+  assert.equal(resolvingState.trickWinner, 'p3');
   assert.throws(() => game.playCard('p3', '3-spades'), /resolving/i);
   assert.throws(() => game.submitBid('p3', 1), /resolving/i);
   const resolved = game.resolveTrick();
   assert.equal(resolved.winnerId, 'p3');
-  assert.equal(game.getPublicState('p3').trick.length, 0);
+  const resolvedState = game.getPublicState('p3');
+  assert.equal(resolvedState.trick.length, 0);
+  assert.equal(resolvedState.trickResolving, false);
+  assert.equal(resolvedState.trickWinner, null);
   assert.equal(game.currentPlayerIndex, 3);
 });
 

@@ -6,7 +6,7 @@ function registerSocketHandlers(io, rooms) {
   const configuredResolveDelay = Number(process.env.TRICK_RESOLVE_DELAY_MS);
   const TRICK_RESOLVE_DELAY_MS = Number.isFinite(configuredResolveDelay) && configuredResolveDelay >= 0
     ? configuredResolveDelay
-    : 2000;
+    : 2200;
 
   io.on('connection', (socket) => {
     const ackError = (ack, error) => {

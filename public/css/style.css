@@ -137,6 +137,7 @@ button { -webkit-tap-highlight-color: transparent; }
   transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
 .player-position.active { border-color: var(--gold-bright); box-shadow: 0 0 0 2px rgba(244,221,160,.12), 0 0 22px rgba(216,180,91,.42); animation: turn-pulse 1.8s ease-in-out infinite; }
+.player-position.trick-winner-position { z-index: 5; border-color: #54cf91; box-shadow: 0 0 0 2px rgba(84,207,145,.2), 0 0 22px rgba(84,207,145,.56); animation: winner-plate-pulse 1s ease-in-out infinite; }
 .player-position.top { top: 16px; left: 50%; transform: translateX(-50%); }
 .player-position.bottom { bottom: 13px; left: 50%; transform: translateX(-50%); }
 .player-position.left { top: 50%; left: 14px; transform: translateY(-50%); }
@@ -149,7 +150,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .position-stats { margin-top: 3px; color: var(--gold-bright); font-size: .69rem; white-space: nowrap; }
 .played-area { position: absolute; z-index: 1; inset: 31%; }
 .played-card { position: absolute; width: 84px; height: 118px; animation: card-arrive .24s cubic-bezier(.2,.8,.25,1) both; }
-.played-card.trick-winner { filter: drop-shadow(0 0 8px var(--gold-bright)); animation: winner-highlight .4s ease-in-out; }
+.played-card.trick-winner { z-index: 4; scale: 1.08; filter: drop-shadow(0 0 11px rgba(84,207,145,.9)); animation: winner-highlight .4s ease-in-out; }
+.played-card.trick-winner .card { outline: 2px solid #54cf91; box-shadow: 0 0 14px rgba(84,207,145,.72), 0 7px 16px rgba(0,0,0,.28); }
+.played-card.trick-dim { opacity: .7; }
 .played-card.collecting { z-index: 5; transform: none; transform-origin: center; }
 .played-card .card { width: 100%; height: 100%; }
 .played-card[data-seat="0"] { bottom: -38px; left: 50%; transform: translateX(-50%); }
@@ -251,7 +254,8 @@ button { -webkit-tap-highlight-color: transparent; }
 @keyframes trick-glow { 35% { filter: drop-shadow(0 0 16px rgba(244,221,160,.65)); } }
 @keyframes turn-pulse { 50% { box-shadow: 0 0 0 3px rgba(244,221,160,.1), 0 0 26px rgba(216,180,91,.55); } }
 @keyframes name-glow { 50% { box-shadow: 0 0 19px rgba(244,221,160,.82); } }
-@keyframes winner-highlight { 50% { scale: 1.08; } }
+@keyframes winner-highlight { 50% { scale: 1.12; } }
+@keyframes winner-plate-pulse { 50% { box-shadow: 0 0 0 3px rgba(84,207,145,.25), 0 0 28px rgba(84,207,145,.72); } }
 @keyframes deal-fly { to { transform: translate(calc(-50% + var(--deal-x)), calc(-50% + var(--deal-y))) scale(.82); opacity: .94; } }
 @keyframes hand-arrive { from { transform: translateY(14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
@@ -352,4 +356,6 @@ button { -webkit-tap-highlight-color: transparent; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .deal-animation { display: none; }
   .played-card.collecting { transform: none !important; transition: opacity .01ms !important; }
+  .played-card.trick-winner { scale: 1 !important; }
+  .player-position.trick-winner-position { animation: none !important; }
 }

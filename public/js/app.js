@@ -229,7 +229,8 @@ function renderGame() {
         : gameState.phase === 'playing' ? gameState.currentPlayerId : null;
     const isTurn = activePlayerId === player.playerId;
     const active = isTurn && gameState.phase === 'playing';
-    position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}`;
+    const trickWinner = gameState.trickResolving && gameState.trickWinner === player.playerId;
+    position.className = `player-position ${positionName(rel)}${active ? ' active' : ''}${trickWinner ? ' trick-winner-position' : ''}`;
     position.innerHTML = `<div class="position-avatar" aria-hidden="true">${escapeHtml(player.name.charAt(0).toUpperCase())}</div>
       <div class="position-details"><div class="position-name${isTurn ? ' turn-glow' : ''}">${escapeHtml(player.name)}${player.isBot ? ' <span class="bot-tag">BOT</span>' : ''}${player.playerId === gameState.roundStarterId ? ' <span class="bot-tag">STARTER</span>' : ''}</div>
       <div class="position-stats">Bid ${player.bid ?? '—'} · Won ${player.tricks} · ${player.cardsRemaining} cards</div></div>`;
@@ -237,7 +238,7 @@ function renderGame() {
   if (gameState.dealing) startDealAnimation();
 
   const area = $('#played-area');
-  const trickKey = `${gameState.round}:${gameState.trickNumber}:${gameState.trickResolving}:${gameState.trick.map((play) => `${play.playerId}:${play.card.id}`).join('|')}`;
+  const trickKey = `${gameState.round}:${gameState.trickNumber}:${gameState.trickResolving}:${gameState.trickWinner || ''}:${gameState.trick.map((play) => `${play.playerId}:${play.card.id}`).join('|')}`;
   if (trickKey !== renderedTrickKey) {
     clearTrickAnimationTimers();
     area.innerHTML = '';
@@ -247,7 +248,8 @@ function renderGame() {
       if (!player) continue;
       const rel = relativeSeat(player.seat);
       const el = document.createElement('div');
-      el.className = `played-card${gameState.trickResolving && gameState.trickWinner === play.playerId ? ' trick-winner' : ''}`;
+      const isWinner = gameState.trickResolving && gameState.trickWinner === play.playerId;
+      el.className = `played-card${isWinner ? ' trick-winner' : gameState.trickResolving ? ' trick-dim' : ''}`;
       el.dataset.seat = rel;
       el.innerHTML = cardHtml(play.card);
       area.appendChild(el);

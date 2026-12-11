@@ -1,6 +1,7 @@
 const http = require('http');
 const assert = require('node:assert/strict');
 const { io } = require('socket.io-client');
+const GameEngine = require('../src/game/GameEngine');
 
 const port = Number(process.env.TEST_PORT) || 3101;
 const url = `http://127.0.0.1:${port}`;
@@ -167,6 +168,8 @@ async function main() {
           values.every((state) => state.trickResolving && state.trick.length === 4)
         );
         assert.ok(states.every((state) => state.resolveDelayMs === 50 && Number.isFinite(state.trickResolveAt)));
+        const winnerId = new GameEngine().getTrickWinner(states[0].trick).playerId;
+        assert.ok(states.every((state) => state.trickWinner === winnerId));
         const historyLength = states[0].history.length;
         const tricksWon = states[0].players.reduce((sum, player) => sum + player.tricks, 0);
         const rejectedPlay = await emit(clients[0], 'game:play', { cardId: 'resolving-card' });
@@ -179,6 +182,7 @@ async function main() {
           values.every((state) => !state.trickResolving && state.trick.length === 0 &&
             state.history.length === historyLength + 1)
         );
+        assert.ok(states.every((state) => state.trickWinner === null));
         assert.equal(
           states[0].players.reduce((sum, player) => sum + player.tricks, 0),
           tricksWon + 1
